@@ -1,14 +1,14 @@
 /* settings.css — the Settings screen and the sheet for a message. Tokens, frames, buttons, .daybs and .prog come from app.css. */
-.st-set { margin: 15px 4px 0; padding: 12px 14px 14px; background: var(--panel); }
+.st-set { margin: var(--block) 0 0; padding: 12px var(--pad) var(--pad); background: var(--panel); }
 .st-set h2 { font-size: var(--t-body); font-weight: var(--w-strong); }
-.st-set h2:not(:first-child) { margin-top: 18px; }
-.st-set.prog { padding: 12px 14px 16px; }
-.st-set .daybs { margin: 6px -6px -4px; }
-.st-verses .daybs + h2 { margin-top: 16px; }
+.st-set h2:not(:first-child) { margin-top: 24px; }
+.st-set.prog { padding: 12px var(--pad) var(--pad); }
+.st-set .daybs { margin: 8px -6px -4px; }
+.st-verses .daybs + h2 { margin-top: 24px; }
 .st-set .dayb[aria-pressed='true'], .st-set .act.sure, .st-over .go, .st-over .act.sure { color: var(--mark-ink, var(--ink)); }
 
 /* A theme shown as the app itself in small: the painting, two verses, the button. Its colours are set on the tile, so everything in it is drawn from the same tokens as the real thing. */
-.st-themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.st-themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: var(--row); }
 .st-themes button { display: grid; gap: 7px; justify-items: stretch; }
 .st-mini { display: grid; gap: 5px; padding-bottom: 7px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); }
 .st-mini i { display: block; }
@@ -24,7 +24,7 @@
 .st-themes [aria-pressed='true'] .st-name, .st-skies [aria-pressed='true'] span { font-weight: var(--w-strong); }
 
 /* The sky: a piece of each hour's painting. */
-.st-skies { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.st-skies { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: var(--row); }
 .st-skies button { display: grid; gap: 6px; }
 .st-skies i { display: block; height: 40px; image-rendering: pixelated; }
 .st-skies span { font-size: min(var(--t-note), 3.5vw); line-height: var(--l-tight); text-align: center; }
@@ -33,7 +33,7 @@
 .st-skies [aria-pressed='true'] span { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 3px; text-underline-offset: 4px; }
 
 /* One line that opens something. The whole line is the button. */
-.st-line { display: flex; align-items: center; gap: 10px; width: calc(100% + 28px); min-height: 48px; margin: 2px -14px -10px; padding: 4px 14px; font-size: var(--t-body); line-height: var(--l-ui); text-align: left; font-variant-numeric: tabular-nums; }
+.st-line { display: flex; align-items: center; gap: 10px; width: calc(100% + 2 * var(--pad)); min-height: 48px; margin: 4px calc(-1 * var(--pad)) -12px; padding: 4px var(--pad); font-size: var(--t-body); line-height: var(--l-ui); text-align: left; font-variant-numeric: tabular-nums; }
 .st-line > span:first-child { flex: 1; min-width: 0; }
 .st-line small { font-size: var(--t-small); color: var(--mist); }
 .st-line:active { background: var(--fill); }
@@ -41,9 +41,9 @@
 .st-line[aria-expanded='true'] img { transform: rotate(90deg); }
 .st-close { display: block; font-size: var(--t-small); font-weight: var(--w-strong); color: var(--warn); }
 .st-quiet { font-size: var(--t-small); line-height: var(--l-text); color: var(--mist); overflow-wrap: anywhere; }
-.st-line + .st-quiet { margin-top: 10px; }
+.st-line + .st-quiet { margin-top: var(--row); }
 .st-words { font-size: var(--t-body); line-height: var(--l-text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.st-kept, .st-mail { display: grid; gap: 14px; margin-top: 10px; }
+.st-kept, .st-mail { display: grid; gap: var(--row); margin-top: var(--row); }
 .st-kept li, .st-mail li { display: grid; gap: 8px; padding-top: 12px; border-top: 2px solid var(--line); }
 .st-kept .undo { background: var(--fill); }
 .st-kept .st-words { max-height: 8.7em; overflow-y: auto; }
@@ -53,7 +53,7 @@
 .st-from span { margin-left: auto; font-size: var(--t-small); color: var(--mist); font-variant-numeric: tabular-nums; }
 .st-new { padding: 2px 7px 3px; font-size: var(--t-note); line-height: var(--l-tight); color: var(--mark-ink, var(--ink)); background: var(--accent); }
 .st-mail + .act { width: 100%; margin-top: 16px; }
-.st-token { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px 14px; margin-top: 14px; }
+.st-token { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px 16px; margin-top: var(--block); }
 .st-token label { display: grid; gap: 6px; font-size: var(--t-small); }
 .st-token p { grid-column: 1 / -1; font-size: var(--t-small); }
 .st-token p:empty { display: none; }
@@ -64,22 +64,22 @@
 /* ---------- a message ---------- */
 /* It covers what the keyboard leaves of the screen (settings-view.js sets the height), and only the words give way, so Send is always in sight. */
 .st-over { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(4, 8, 22, 0.72); }
-.st-sheet { display: flex; flex-direction: column; width: 100%; max-width: 480px; max-height: calc(100% - var(--top)); margin: 0 auto; background: var(--ground); border-top: var(--u) solid var(--line); padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); animation: st-rise 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+.st-sheet { display: flex; flex-direction: column; width: 100%; max-width: 480px; max-height: calc(100% - var(--top)); margin: 0 auto; background: var(--ground); border-top: var(--u) solid var(--line); padding: 8px var(--edge) calc(16px + env(safe-area-inset-bottom)); animation: st-rise 260ms cubic-bezier(0.16, 1, 0.3, 1); }
 .st-sheet:focus { outline: none; }
 @keyframes st-rise { from { transform: translateY(40px); } }
-.st-head { flex: none; display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
+.st-head { flex: none; display: flex; align-items: center; justify-content: space-between; margin-right: var(--opt); }
 .st-head h2 { font-size: var(--t-head); font-weight: var(--w-strong); }
 .st-form { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.st-kinds { flex: none; width: 100%; margin-top: 6px; }
+.st-kinds { flex: none; width: 100%; margin-top: 8px; }
 .st-kinds button { flex: 1; font-size: var(--t-body); font-weight: var(--w-strong); }
 .st-field { flex: 0 99 auto; min-height: 88px; display: flex; flex-direction: column; gap: 8px; margin-top: 16px; font-size: var(--t-body); }
 .st-field span { flex: none; }
 .st-field textarea { flex: 0 1 190px; min-height: 0; resize: none; background: var(--panel); }
-.st-facts { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-top: 10px; font-size: var(--t-small); line-height: var(--l-text); color: var(--mist); overflow-wrap: anywhere; }
+.st-facts { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-top: var(--row); font-size: var(--t-small); line-height: var(--l-text); color: var(--mist); overflow-wrap: anywhere; }
 .st-facts:empty { display: none; }
-.st-said { flex: none; margin-top: 10px; font-size: var(--t-small); font-weight: var(--w-strong); }
+.st-said { flex: none; margin-top: var(--row); font-size: var(--t-small); font-weight: var(--w-strong); }
 .st-said:empty { display: none; }
-.st-form .go { flex: none; height: 60px; margin-top: 18px; }
+.st-form .go { flex: none; height: 60px; margin-top: var(--block); }
 /* Behind the keys, which an iPhone lets shine through a little, the sheet goes on. */
 .typing { box-shadow: 0 40vh 0 var(--ground), 0 60vh 0 var(--ground); }
 .typing .st-sheet { padding-bottom: 12px; }
@@ -107,35 +107,35 @@
 }
 
 /* ---------- signing in (account.js) ---------- */
-.ac-me, .ac-people li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-top: 6px; font-size: var(--t-body); overflow-wrap: anywhere; }
-.ac-wide { width: 100%; margin-top: 10px; }
+.ac-me, .ac-people li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-top: 8px; font-size: var(--t-body); overflow-wrap: anywhere; }
+.ac-wide { width: 100%; margin-top: var(--row); }
 .ac-people .undo, .ac-link .undo, .ac-has { flex: none; background: var(--fill); }
 .ac-people li { flex-wrap: wrap; }
 .ac-two { display: flex; gap: 10px; }
-.ac-sure { flex: 1 0 100%; margin-top: 10px; font-size: var(--t-body); line-height: var(--l-text); }
+.ac-sure { flex: 1 0 100%; margin-top: var(--row); font-size: var(--t-body); line-height: var(--l-text); }
 .ac-sure .ac-two { margin-top: 8px; }
 .ac-relink { margin-top: 12px; }
-.ac-has { display: block; margin: 14px auto 0; }
-.ac-link { margin-top: 14px; padding-top: 12px; border-top: 2px solid var(--line); }
-.ac-url { margin-top: 6px; font-size: var(--t-small); line-height: var(--l-text); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.ac-said { margin-top: 10px; font-size: var(--t-small); font-weight: var(--w-strong); line-height: var(--l-text); }
+.ac-has { display: block; margin: var(--block) auto 0; }
+.ac-link { margin-top: var(--block); padding-top: var(--row); border-top: 2px solid var(--line); }
+.ac-url { margin-top: 8px; font-size: var(--t-small); line-height: var(--l-text); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.ac-said { margin-top: var(--row); font-size: var(--t-small); font-weight: var(--w-strong); line-height: var(--l-text); }
 .ac-said:empty { display: none; }
 .ac-over { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: var(--text); background: rgba(4, 8, 22, 0.72); }
 .ac-over::backdrop { background: none; }
-.ac-sheet { max-width: 480px; max-height: 100%; overflow-y: auto; margin: 0 auto; padding: calc(var(--top) + 12px) 20px 22px; background: var(--ground); border-bottom: var(--u) solid var(--line); }
-.ac-sheet label { display: grid; gap: 6px; margin-top: 14px; font-size: var(--t-body); }
+.ac-sheet { max-width: 480px; max-height: 100%; overflow-y: auto; margin: 0 auto; padding: calc(var(--top) + 12px) var(--edge) 24px; background: var(--ground); border-bottom: var(--u) solid var(--line); }
+.ac-sheet label { display: grid; gap: 8px; margin-top: var(--block); font-size: var(--t-body); }
 .ac-sheet small { font-size: var(--t-small); color: var(--mist); }
 .ac-sheet input { width: 100%; min-height: 48px; padding: 8px 12px; font: inherit; font-size: max(16px, var(--t-body)); color: var(--text); background: var(--panel); border: 2px solid var(--ghost); border-radius: 0; }
-.ac-sheet .go { height: 56px; margin-top: 18px; color: var(--mark-ink); }
+.ac-sheet .go { height: 56px; margin-top: 24px; color: var(--mark-ink); }
 /* A friend's first look: the lake, the name, and what this is. */
 .ac-sheet.hello { padding-top: 0; }
-.ac-lake { position: relative; height: 172px; margin: 0 -20px; overflow: hidden; background: var(--w4); }
+.ac-lake { position: relative; height: 172px; margin: 0 calc(-1 * var(--edge)); overflow: hidden; background: var(--w4); }
 .ac-lake > div { position: absolute; left: 0; right: 0; top: -66px; height: 276px; } /* the part with the man in it */
 .ac-lake canvas { display: block; image-rendering: pixelated; }
 .ac-lake .icon { position: absolute; right: 8px; top: calc(var(--top) + 8px); background: var(--ground); }
-.ac-sheet h1 { margin-top: 14px; font-size: var(--t-title); font-weight: var(--w-strong); line-height: var(--l-tight); }
-.ac-what { margin-top: 6px; font-size: var(--t-body); line-height: var(--l-text); }
-.hello h2 { margin-top: 22px; font-size: var(--t-body); font-weight: var(--w-strong); }
+.ac-sheet h1 { margin-top: var(--block); font-size: var(--t-title); font-weight: var(--w-strong); line-height: var(--l-tight); }
+.ac-what { margin-top: 8px; font-size: var(--t-body); line-height: var(--l-text); }
+.hello h2 { margin-top: 24px; font-size: var(--t-body); font-weight: var(--w-strong); }
 @media (max-height: 600px) { /* the whole form, Start included, on the smallest phone */
   .ac-lake { height: 112px; }
   .ac-lake > div { top: -92px; }

@@ -41,6 +41,13 @@
   --l-text: 1.4;          /* sentences */
   --l-verse: 1.5;
   --u: 3px;               /* one scene pixel */
+  /* Space. Everything stands on these, and the small steps in between are 4 and 8: never a number of its own. */
+  --edge: 20px;           /* from the side of the screen to every title, panel, card, picture button and row */
+  --pad: 16px;            /* from the side of a panel or card to what is in it */
+  --row: 12px;            /* between rows, and under a heading */
+  --block: 16px;          /* between panels, and between the parts of one */
+  --part: 32px;           /* over a heading: what it names belongs to it, not to what came before */
+  --opt: -6px;            /* an icon's picture is smaller than the place to press: this puts the picture on the edge */
   --scene-h: 300px;
 
   /* Water tokens. Night is the base; every phase block below redefines all of them. */
@@ -169,8 +176,8 @@ body:has(#sheet:not([hidden])) #app + #lid, body:has(.st-over:not([hidden])) #ap
 body:has(.aw-won) #app + #lid { background-color: #1b1830; } /* the prize box */
 body:has(#signline:not([hidden])) #lid { background-color: var(--accent); }
 body:has(.unsaved) #lid { background-color: var(--warn); }
-.page { padding: var(--top) 16px 20px; }
-#cta { padding: 10px 20px 24px; } /* clear of the raised tab */
+.page { padding: var(--top) var(--edge) 24px; }
+#cta { padding: var(--row) var(--edge) 24px; } /* clear of the raised tab */
 #cta:empty { display: none; }
 #nav {
   display: grid;
@@ -204,10 +211,12 @@ body:has(.unsaved) #lid { background-color: var(--warn); }
 #nav a[data-nav='today'][aria-current='page'] { background: var(--fill); font-weight: var(--w-strong); }
 #nav a[data-nav='today'][aria-current='page']::before { top: 0; left: 0; width: 100%; height: calc(2 * var(--u)); margin: 0; }
 
-.title { font-size: var(--t-title); font-weight: var(--w-strong); padding: 22px 4px 4px; text-wrap: balance; }
+.title { font-size: var(--t-title); font-weight: var(--w-strong); padding: 24px 0 4px; text-wrap: balance; }
 /* A screen header with a button beside its title. */
-.phead { display: flex; align-items: center; gap: 4px; padding-top: 16px; }
-.phead .title { flex: 1; min-width: 0; padding: 6px 4px; }
+.phead { display: flex; align-items: center; gap: 8px; padding-top: 16px; }
+.phead > .icon:first-child, .shead > .icon:first-child { margin-left: var(--opt); }
+.phead > .icon:last-child, .shead > .icon:last-child { margin-right: var(--opt); }
+.phead .title { flex: 1; min-width: 0; padding: 6px 0; }
 .phead .title.next { padding-top: 0; }
 .title small { margin-left: 8px; font-size: var(--t-small); font-weight: var(--w-text); color: var(--mist); }
 .phead .tag { margin-right: 4px; }
@@ -221,24 +230,24 @@ body:has(.unsaved) #lid { background-color: var(--warn); }
   flex: none;
 }
 .tag[data-act='ownask'] { opacity: 1; background: var(--ground); }
-.dayhead .tag { margin: 0 12px 13px 0; }
+.dayhead .tag { margin: 0 12px 10px 0; }
 .wall > .tag { position: absolute; left: 18px; bottom: 18px; z-index: 1; }
 .wall.cabin > .tag { left: auto; right: 16px; bottom: auto; top: calc(var(--top) + 14px); color: #f4f4f4; background: rgba(19, 17, 27, 0.6); opacity: 0.8; } /* up in the dark of the roof, off the furniture */
 button.tag::after { content: ''; position: absolute; inset: -14px; } /* a bigger place to tap */
 
 /* What day this screen is about, above the picture. */
-.date { flex: none; padding: calc(var(--top) + 11px) 20px 10px; font-size: min(var(--t-head), 6.8vw); font-weight: var(--w-strong); line-height: var(--l-tight); text-wrap: balance; }
+.date { flex: none; padding: calc(var(--top) + 11px) var(--edge) 10px; font-size: min(var(--t-head), 6.8vw); font-weight: var(--w-strong); line-height: var(--l-tight); text-wrap: balance; }
 .dayhead + .scene { height: var(--scene-h); }
 .dayhead { flex: none; display: flex; align-items: flex-end; }
 .dayhead .date { flex: 1; min-width: 0; }
-.dayhead .icon { margin: 0 8px 0 0; }
+.dayhead .icon { margin: 0 calc(var(--edge) + var(--opt)) 0 0; }
 /* ---------- the dock: one picture from the sky down into the water ---------- */
 .lake { min-height: 100%; display: flex; flex-direction: column; }
 .scene { position: relative; flex: none; height: calc(var(--scene-h) + var(--top)); overflow: hidden; background: var(--w4); }
 .pond { position: absolute; left: 0; bottom: 0; }
 .skytap { position: absolute; inset: 0 0 46% 0; width: 100%; height: auto; }
 /* Which hour is being looked at, while it is not this one. */
-.hourtag { position: absolute; left: 16px; bottom: 12px; padding: 4px 10px 5px; background: var(--ground); font-size: var(--t-small); font-weight: var(--w-strong); pointer-events: none; }
+.hourtag { position: absolute; left: var(--edge); bottom: 12px; padding: 4px 10px 5px; background: var(--ground); font-size: var(--t-small); font-weight: var(--w-strong); pointer-events: none; }
 .skytap:focus-visible { outline-offset: -6px; }
 .scene.fine .burst { bottom: auto; }
 @keyframes pop { 0% { transform: scale(0.5); } 60% { transform: scale(1.25); } }
@@ -250,10 +259,10 @@ button.tag::after { content: ''; position: absolute; inset: -14px; } /* a bigger
   100% { opacity: 0; transform: translate(var(--dx), var(--dy)); }
 }
 /* Below the waterline the same water keeps getting deeper, in bands. */
-.deep { flex: 1; padding: 0 16px 20px; background: linear-gradient(var(--w4) 0 36px, var(--w5) 36px 102px, var(--ground) 102px); }
+.deep { flex: 1; padding: 0 var(--edge) 24px; background: linear-gradient(var(--w4) 0 36px, var(--w5) 36px 102px, var(--ground) 102px); }
 
 /* ---------- week strip: seven hooks ---------- */
-.strip { display: grid; grid-template-columns: repeat(7, 1fr); margin: 12px 4px 4px; padding: 6px 4px 4px; background: var(--panel); }
+.strip { display: grid; grid-template-columns: repeat(7, 1fr); margin: var(--block) 0 0; padding: 6px 4px 4px; background: var(--panel); }
 .day { display: grid; justify-items: center; gap: 2px; font-size: var(--t-small); color: var(--mist); }
 .day .d { min-width: 20px; padding: 1px 0; text-align: center; }
 .day.today .d { background: var(--accent); color: var(--mark-ink); font-weight: var(--w-strong); }
@@ -274,7 +283,7 @@ button.tag::after { content: ''; position: absolute; inset: -14px; } /* a bigger
 @keyframes twinkle { 0%, 14%, 30%, 100% { opacity: 0; } 15%, 29% { opacity: 1; } }
 
 /* ---------- verse rows ---------- */
-.verses { display: grid; gap: 12px; margin: 16px 4px 4px; }
+.verses { display: grid; gap: var(--row); margin: var(--block) 0 0; }
 .verse {
   display: grid;
   grid-template-columns: auto 1fr auto; /* the fish sets its own column: every fish sprite is the same size */
@@ -353,27 +362,28 @@ p.waitmsg { flex-direction: row; align-items: center; }
 .go.quiet { color: var(--text); background: var(--panel); --b: var(--line); --lip: var(--ground); }
 
 /* ---------- add, and settings ---------- */
-.addone { width: calc(100% - 8px); height: 64px; margin: 14px 4px 4px; }
+.addone { height: 64px; margin: var(--block) 0 0; }
 .addone:disabled { opacity: 1; font-size: var(--t-body); color: var(--mist); background: var(--panel); --b: var(--line); --lip: var(--panel); }
 /* A week with nothing in it is a place to drop a verse. It is there, unseen, in every week, and shows as soon as the last row has left. */
 .empty { display: grid; place-items: center; min-height: 46px; border: 2px dashed var(--ghost); font-size: var(--t-body); color: var(--mist); }
 .plan:has(> .vrow:not(.carried), > .gap) > .empty { display: none; }
-.title.next { padding-top: 26px; font-size: var(--t-head); }
+.title.next { padding: var(--part) 0 0; font-size: var(--t-head); }
+.title.next + .verses { margin-top: var(--row); }
 .vrow.leaving { padding: 0 60px 0 14px; } /* Undo stays clear of where the trash was */
 .vrow.leaving .ref { flex: 1; min-width: 0; font-size: var(--t-body); color: var(--mist); }
 .vrow.leaving .undo { background: var(--fill); }
 .daybs { display: flex; align-self: stretch; }
 .dayb { flex: 1; min-width: 0; height: 44px; font-size: var(--t-body); color: var(--mist); }
 .dayb[aria-pressed='true'] { background: var(--accent); color: var(--mark-ink); font-weight: var(--w-strong); }
-.past { margin: 16px 4px 4px; padding: 10px 12px; background: var(--panel); }
+.past { margin: var(--block) 0 0; padding: 12px var(--pad); background: var(--panel); }
 .past .range { font-size: var(--t-small); color: var(--mist); margin-bottom: 8px; }
 .past .range b { margin-right: 4px; font-size: var(--t-body); font-weight: var(--w-strong); color: var(--text); }
-.wdays { display: grid; grid-template-columns: repeat(7, 1fr); }
+.wdays { display: grid; grid-template-columns: repeat(7, 1fr); margin-inline: calc(2px - var(--pad)); } /* seven days a finger wide, and the first hook stands under the words */
 .chips { display: grid; gap: 8px; margin-top: 8px; }
 .chip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; min-height: 44px; font-size: var(--t-body); line-height: var(--l-tight); text-align: left; font-weight: var(--w-name); }
 .chip:active { background: var(--fill); }
 
-.prog { display: grid; justify-content: stretch; gap: 12px; padding: 12px 14px 16px; }
+.prog { display: grid; justify-content: stretch; gap: 12px; padding: var(--pad); }
 .prog h2 { font-size: var(--t-body); }
 .prog dl { display: grid; gap: 6px; margin: 0; font-size: var(--t-small); font-variant-numeric: tabular-nums; }
 .prog dl div { display: flex; justify-content: space-between; gap: 12px; }
@@ -415,14 +425,14 @@ p.waitmsg { flex-direction: row; align-items: center; }
 .chead .hooks { position: static; flex: 1; }
 .chead .hooks img { width: 24px; height: 24px; }
 /* The tackle box: green enamel with brass latches, the same in every theme, as the paper cards are. */
-.tackle { --enamel: #3d6a50; --edge: #22402f; --tray: #1b2b25; --felt: #26392f; --brass: #e3b04b; position: relative; margin: 52px 3px 6px; color: #f3f0e2; }
+.tackle { --enamel: #3d6a50; --edge: #22402f; --tray: #1b2b25; --felt: #26392f; --brass: #e3b04b; position: relative; margin: 52px 0 8px; color: #f3f0e2; }
 .thandle { position: absolute; left: 50%; top: -18px; width: 108px; height: 15px; margin-left: -54px; border: solid var(--brass); border-width: 6px 6px 0; box-shadow: 0 -3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 3px 0 var(--edge); }
 .tlid { position: relative; display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 6px 10px 10px 16px; background: var(--enamel); box-shadow: 0 -3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), inset 0 3px 0 #5d8d6f; }
 .tlid::before, .tlid::after { content: ''; position: absolute; z-index: 1; bottom: -9px; width: 18px; height: 15px; background: linear-gradient(#f6d489 3px, var(--brass) 3px 12px, #8a5f22 12px); box-shadow: 0 0 0 3px var(--edge); }
 .tlid::before { left: 42px; }
 .tlid::after { right: 42px; }
 .tlid h2 { margin: 0; font-size: var(--t-head); font-weight: var(--w-strong); }
-.trays { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 21px 9px 12px; background: var(--enamel); box-shadow: inset 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), 0 3px 0 var(--edge), inset 0 -6px 0 #315742; }
+.trays { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 20px 8px 12px; background: var(--enamel); box-shadow: inset 0 3px 0 var(--edge), -3px 0 0 var(--edge), 3px 0 0 var(--edge), 0 3px 0 var(--edge), inset 0 -6px 0 #315742; }
 .tray { background: var(--tray); box-shadow: inset 0 3px 0 rgb(0 0 0 / 0.35); }
 .thead { display: flex; align-items: center; }
 .tray h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--t-body); font-weight: var(--w-strong); }
@@ -446,7 +456,7 @@ p.waitmsg { flex-direction: row; align-items: center; }
 .shead .stitle { flex: 1; }
 .lure:active, .ltag:active { background: var(--fill); }
 /* On a verse's sheet: each lure by name, tied on when it is filled and ticked. One row, which scrolls sideways, so the verse itself stays near the top. */
-.tags { display: flex; justify-content: safe center; gap: 8px; margin: 0 -16px 14px; padding: 0 20px; overflow-x: auto; scrollbar-width: none; }
+.tags { display: flex; justify-content: safe center; gap: 8px; margin: 0 calc(-1 * var(--edge)) var(--block); padding: 0 var(--edge); overflow-x: auto; scrollbar-width: none; }
 .tags::-webkit-scrollbar { display: none; }
 .ltag { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 44px; padding: 4px 10px 4px 6px; font-size: var(--t-small); font-weight: var(--w-strong); text-align: left; color: var(--mist); box-shadow: inset 0 0 0 2px var(--line); }
 .ltag span { white-space: nowrap; }
@@ -459,15 +469,15 @@ p.waitmsg { flex-direction: row; align-items: center; }
 .colours .icon { width: 100%; }
 .colours .icon:disabled { opacity: 0.25; }
 .colours .icon:focus-visible, .ltag:focus-visible { outline-offset: -3px; }
-.ltie { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin: 10px 0 0; font-size: var(--t-body); font-weight: var(--w-strong); }
+.ltie { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin: var(--row) 0 0; font-size: var(--t-body); font-weight: var(--w-strong); }
 .ltie h2 { margin: 0; font: inherit; }
 p.ltie { font-weight: var(--w-text); color: var(--mist); }
 
 /* ---------- history ---------- */
 /* Two halves of one bar, laid out alike: a number over its word, and at the right end the tag or the arrow that belongs to that half. */
-.tally { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 16px 4px 4px; background: var(--panel); }
+.tally { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: var(--block) 0 0; background: var(--panel); }
 .tally li + li { border-left: var(--u) solid var(--line); }
-.tally li:first-child, .tally button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 4px 8px; width: 100%; height: 100%; min-height: 64px; padding: 10px 12px 10px 14px; text-align: left; }
+.tally li:first-child, .tally button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 4px 8px; width: 100%; height: 100%; min-height: 64px; padding: 12px 10px 12px var(--pad); text-align: left; }
 .tally b { font-size: min(var(--t-title), 6.8vw); font-weight: var(--w-strong); line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tally small { font-size: var(--t-small); font-weight: var(--w-text); }
 .tally span { grid-row: 2; font-size: min(var(--t-small), 4.2vw); line-height: var(--l-tight); color: var(--mist); }
@@ -475,22 +485,22 @@ p.ltie { font-weight: var(--w-text); color: var(--mist); }
 .tally .tag { height: auto; }
 .tally button:active { background: var(--fill); }
 /* The three views stay in reach while the days go by underneath. */
-.hbar { position: sticky; top: 0; z-index: 2; margin: 8px -16px 0; padding: calc(var(--top) + 8px) 20px 8px; background: var(--ground); }
+.hbar { position: sticky; top: 0; z-index: 2; margin: 8px calc(-1 * var(--edge)) 0; padding: calc(var(--top) + 8px) var(--edge) 8px; background: var(--ground); }
 #view.barred.cut-top { -webkit-mask-image: none; mask-image: none; }
 #view.barred.cut-bottom { -webkit-mask-image: linear-gradient(#000 calc(100% - 34px), transparent); mask-image: linear-gradient(#000 calc(100% - 34px), transparent); }
 .seg.views { width: 100%; }
 .seg.views button { flex: 1; min-width: 0; padding: 0 2px; font-size: min(var(--t-body), 5vw); font-weight: var(--w-strong); }
 .seg.views button[aria-pressed='true'] { font-weight: var(--w-strong); }
 /* What the marks mean, in one quiet line under the switch. */
-.key { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px clamp(9px, 4.2vw, 16px); min-height: 22px; margin: 4px 4px 14px; font-size: var(--t-note); line-height: var(--l-tight); color: var(--mist); }
+.key { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px clamp(9px, 4.2vw, 16px); min-height: 22px; margin: 4px 0 var(--row); font-size: var(--t-note); line-height: var(--l-tight); color: var(--mist); }
 .key li { display: flex; align-items: center; gap: 5px; }
 .key .cell, .key .mini { width: 14px; height: 14px; }
 .key .mini { grid-template-columns: 1fr; }
 .key .today { outline: 2px solid var(--accent) !important; outline-offset: -2px !important; }
 .weeks .past:first-child { margin-top: 8px; }
-.older { margin: 16px 4px 4px; width: calc(100% - 8px); }
-.cal { margin: 10px 4px 26px; scroll-margin-top: calc(var(--top) + 66px); }
-.cal h2 { padding: 0 0 8px; font-size: var(--t-head); font-weight: var(--w-strong); }
+.older { margin: var(--block) 0 0; width: 100%; }
+.cal { margin: 8px 0 var(--part); scroll-margin-top: calc(var(--top) + 66px); }
+.cal h2 { padding: 0 0 var(--row); font-size: var(--t-head); font-weight: var(--w-strong); }
 .cal h2:focus { outline: none; }
 /* Scoped to the calendar: .letters is also the name of a practice mode, on the verse card. */
 .cal .weekdays, .cal .cells { display: grid; grid-template-columns: repeat(7, minmax(0, 44px)); justify-content: space-between; justify-items: stretch; }
@@ -512,11 +522,11 @@ p.ltie { font-weight: var(--w-text); color: var(--mist); }
 .cell[aria-expanded='true'] { box-shadow: inset 0 0 0 var(--u) var(--mark-ink), 0 0 0 2px var(--foam); }
 .cell:not(.met)[aria-expanded='true'] { box-shadow: inset 0 0 0 2px var(--text); }
 .cell:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
-.dayc { grid-column: 1 / -1; margin: 4px 3px 6px; padding: 10px 12px; background: var(--panel); scroll-margin: 70px 0 40px; }
+.dayc { grid-column: 1 / -1; margin: 4px 0 8px; padding: 12px var(--pad); background: var(--panel); scroll-margin: 70px 0 40px; }
 .dayc h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: var(--t-body); font-weight: var(--w-strong); line-height: var(--l-tight); }
 .dayc h3 small { display: block; font-size: var(--t-small); font-weight: var(--w-text); color: var(--mist); }
 .dayc .chips li { display: flex; align-items: center; gap: 8px; }
-.dayc .act { width: 100%; margin-top: 14px; }
+.dayc .act { width: 100%; margin-top: var(--block); }
 .tick { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-right: -6px; }
 .tick i { display: grid; place-items: center; width: 28px; height: 28px; box-shadow: inset 0 0 0 2px var(--mist); }
 .tick i:not(:empty) { background: var(--foam); box-shadow: none; } /* as the day itself is when it is done */
@@ -527,17 +537,17 @@ p.ltie { font-weight: var(--w-text); color: var(--mist); }
 .wdays [aria-expanded='true'], .past .dayc { background: var(--ground); }
 .wdays [aria-expanded='true'] { color: var(--text); box-shadow: inset 0 0 0 2px var(--text); } /* as in Months */
 .wdays :focus-visible { outline-offset: -3px; }
-.past .dayc { margin: 6px -4px 2px; box-shadow: inset 0 0 0 2px var(--line); }
+.past .dayc { margin: 8px 0 4px; padding-inline: 12px; box-shadow: inset 0 0 0 2px var(--line); }
 .stepper { display: flex; align-items: center; justify-content: center; gap: 18px; }
 .stepper h2 { min-width: 74px; font-size: var(--t-title); font-weight: var(--w-strong); text-align: center; font-variant-numeric: tabular-nums; }
-.sums { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px; padding: 2px 4px 6px; font-size: var(--t-small); color: var(--mist); font-variant-numeric: tabular-nums; }
+.sums { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 16px; padding: 0 0 8px; font-size: var(--t-small); color: var(--mist); font-variant-numeric: tabular-nums; }
 .sums b { font-size: var(--t-body); color: var(--text); }
-.catches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
+.catches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: var(--block) 0 0; }
 .catch { display: grid; justify-items: center; align-content: start; gap: 6px; width: 100%; min-height: 88px; padding: 12px 2px 8px; }
 .catch .ref { font-size: var(--t-note); line-height: var(--l-tight); text-align: center; text-wrap: balance; color: var(--mist); }
 .catch.keeper .ref { color: var(--text); }
 .catch:active img { transform: translateY(2px); }
-.months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px -4px 0; }
+.months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px -6px 0; }
 /* the block is pinned to its top: a button would centre a short month in a tall row */
 .month { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; width: 100%; height: 100%; padding: 6px 6px 8px; text-align: left; }
 button.month:active { background: var(--panel); }
@@ -549,12 +559,12 @@ button.month:active { background: var(--panel); }
 
 /* The collection: every species in the lake, the special ones first. */
 .stitle { flex: 1; font-size: var(--t-head); font-weight: var(--w-strong); }
-.kin { padding-bottom: 22px; }
-.kin h3 { display: flex; align-items: center; justify-content: space-between; margin: 0 4px; font-size: var(--t-body); font-weight: var(--w-strong); }
+.kin { padding-bottom: var(--part); }
+.kin h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; font-size: var(--t-body); font-weight: var(--w-strong); }
 .kin h3 span { font-size: var(--t-small); font-weight: var(--w-text); color: var(--mist); font-variant-numeric: tabular-nums; }
 .catch .name { font-size: var(--t-note); font-weight: var(--w-strong); line-height: var(--l-tight); text-align: center; text-wrap: balance; }
 .sheet .catch .name + .ref { color: var(--mist); }
-.unseen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 4px; margin-top: 12px; }
+.unseen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: var(--row); }
 .unseen span { display: grid; place-items: center; padding: 4px 0; }
 .kin.rare .unseen span { box-shadow: inset 0 0 0 2px var(--brass); }
 .kin.legend .unseen span { box-shadow: inset 0 0 0 2px var(--gold); }
@@ -575,7 +585,7 @@ button.month:active { background: var(--panel); }
   background: var(--ground);
   padding: var(--top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-.pbar { display: flex; align-items: center; gap: 8px; padding: 11px 14px 6px 10px; }
+.pbar { display: flex; align-items: center; gap: 8px; padding: 11px var(--edge) 6px calc(var(--edge) + var(--opt)); }
 .steps { flex: 1; }
 .steps button { flex: 1; min-width: 0; padding: 0 2px; font-size: min(var(--t-small), 4vw); font-weight: var(--w-strong); }
 .seg { display: flex; justify-self: center; background: var(--panel); }
@@ -596,7 +606,7 @@ button.month:active { background: var(--panel); }
 .rillbox { position: relative; flex: none; height: 96px; overflow: hidden; pointer-events: none; }
 .rill { position: absolute; left: 0; bottom: 0; }
 
-.deck { position: relative; flex: 1; min-height: 0; margin: 6px 22px 10px; }
+.deck { position: relative; flex: 1; min-height: 0; margin: 8px var(--edge) var(--row); }
 .card { position: absolute; inset: 0; perspective: 1400px; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; will-change: transform; }
 .card * { touch-action: pan-y; } /* a long verse scrolls by itself, so it has to be told as well that sideways belongs to the swipe */
 .card:not(.up) { pointer-events: none; }
@@ -637,11 +647,11 @@ button.month:active { background: var(--panel); }
 .opening:empty { display: none; }
 .opening .fresh { animation: appear 320ms ease-out; }
 /* Help, close to the thumb. */
-.tools { flex: none; display: flex; gap: 10px; padding: 0 22px 8px; }
+.tools { flex: none; display: flex; gap: var(--row); padding: 0 var(--edge) var(--row); }
 .tools button { flex: 1; min-height: 46px; background: var(--panel); font-size: var(--t-body); font-weight: var(--w-strong); box-shadow: inset 0 0 0 2px var(--line); }
 .tools button[aria-pressed='true'] { background: var(--fill); }
 .tools button:disabled { opacity: 0.4; }
-.bank { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 22px 10px; }
+.bank { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 var(--edge) var(--row); }
 .bank:empty { display: none; }
 .bank button { min-height: 48px; background: var(--paper); color: var(--ink); font-family: var(--font-verse); font-size: var(--v-text); transition: opacity 200ms ease-out; }
 .bank .wrong { opacity: 0.35; text-decoration: line-through; animation: shake 200ms ease-out; }
@@ -654,6 +664,7 @@ button.month:active { background: var(--panel); }
 .deck { z-index: 2; }
 @media (max-height: 660px) { .rillwrap { margin-bottom: -26px; } .rillwrap .undo { bottom: 30px; } .working .rillwrap { margin-bottom: 0; } }
 @media (max-width: 350px) {
+  :root { --edge: 16px; --pad: 12px; }
   .pbar { gap: 2px; padding-right: 8px; }
   .steps button { font-size: min(var(--t-note), 3.9vw); }
   .date { font-size: min(var(--t-head), 5.6vw); }
@@ -688,10 +699,10 @@ button.month:active { background: var(--panel); }
 .rillwrap { position: relative; z-index: 1; flex: none; margin-top: -36px; pointer-events: none; } /* the fish leaps up in front of the row above */
 .rillwrap .undo { pointer-events: auto; }
 .undo { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 12px; background: var(--panel); font-size: var(--t-small); font-weight: var(--w-strong); }
-.rillwrap .undo { position: absolute; right: 22px; bottom: 6px; box-shadow: inset 0 0 0 2px var(--line); }
-.finfoot { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 20px 18px; }
+.rillwrap .undo { position: absolute; right: var(--edge); bottom: 6px; box-shadow: inset 0 0 0 2px var(--line); }
+.finfoot { flex: none; display: flex; align-items: center; gap: 12px; padding: var(--row) var(--edge) 20px; }
 .finfoot .undo { height: 60px; }
-.pfoot { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; padding: 8px 26px 18px; }
+.pfoot { display: grid; grid-template-columns: 1fr 1fr; gap: var(--block); padding: 4px var(--edge) 20px; }
 .big { display: grid; place-items: center; align-content: center; min-height: 80px; padding-bottom: 7px; font-size: var(--t-small); font-weight: var(--w-strong); line-height: var(--l-tight); }
 .big img { margin: -3px 0 -2px; }
 .big.again { background: var(--panel); --b: var(--line); --lip: var(--ground); }
@@ -702,16 +713,16 @@ button.month:active { background: var(--panel); }
 .finview { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .fin { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: calc(-1 * var(--top)) calc(-1 * env(safe-area-inset-right)) 0 calc(-1 * env(safe-area-inset-left)); }
 /* Each fish spans the same four rows (fish, reference, dots, words), so whatever its size they all stand on one line. */
-.haul { display: grid; grid-template-columns: repeat(var(--across), minmax(0, 1fr)); gap: 7px 8px; margin: 24px 0 0; }
+.haul { display: grid; grid-template-columns: repeat(var(--across), minmax(0, 1fr)); gap: 8px; margin: 24px 0 0; }
 .haul li { display: grid; grid-row: span 4; grid-template-rows: subgrid; justify-items: center; align-items: start; }
 .haul.enter li { animation: land 360ms steps(4) var(--wait, 0ms) backwards; }
 .haul .ref { font-size: var(--t-body); line-height: var(--l-tight); text-align: center; text-wrap: balance; }
 .hfish { position: relative; display: grid; place-items: center; align-self: end; }
 .marks { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding-bottom: 12px; }
-.streak { padding-top: 14px; font-size: var(--t-body); font-weight: var(--w-strong); text-align: center; font-variant-numeric: tabular-nums; }
-.tomorrow { padding: 0 0 14px; font-size: var(--t-body); font-weight: var(--w-strong); text-align: center; }
-.starter { margin: 10px 4px -2px; font-size: var(--t-small); color: var(--mist); }
-.tnote { padding: 2px 4px; font-size: var(--t-small); }
+.streak { padding-top: var(--block); font-size: var(--t-body); font-weight: var(--w-strong); text-align: center; font-variant-numeric: tabular-nums; }
+.tomorrow { padding: 0 0 var(--block); font-size: var(--t-body); font-weight: var(--w-strong); text-align: center; }
+.starter { margin: var(--row) 0 -4px; font-size: var(--t-small); color: var(--mist); }
+.tnote { padding: 4px 0; font-size: var(--t-small); }
 .streak b { font-size: var(--t-title); font-weight: var(--w-strong); color: var(--accent); }
 .streak.lighting { animation: rise 260ms steps(5) 620ms backwards; } /* as the lantern comes on */
 .earned { animation: pop 420ms steps(4) calc(700ms + var(--wait, 0ms)) backwards; }
@@ -731,10 +742,10 @@ button.month:active { background: var(--panel); }
 /* ---------- sheets: add a verse, or read a fish ---------- */
 #sheet { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(4, 8, 22, 0.72); }
 /* The top with Close and the foot with the play button stay put; only what is between them scrolls. */
-.sheet { max-height: calc(100% - 28px - var(--top)); display: flex; flex-direction: column; background: var(--ground); border-top: var(--u) solid var(--line); padding: 8px 16px calc(14px + env(safe-area-inset-bottom)); }
+.sheet { max-height: calc(100% - 28px - var(--top)); display: flex; flex-direction: column; background: var(--ground); border-top: var(--u) solid var(--line); padding: 8px var(--edge) calc(16px + env(safe-area-inset-bottom)); }
 .shead, .sfoot { flex: none; }
-.sbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 0 -16px; padding: 4px 16px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.sfoot { display: grid; gap: 14px; padding: 10px 4px 4px; }
+.sbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--edge)); padding: 4px var(--edge) var(--row); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.sfoot { display: grid; gap: var(--block); padding: var(--row) 0 4px; }
 .sacts { display: flex; flex-wrap: wrap; gap: 14px; }
 .sacts > * { flex: 1 1 auto; white-space: nowrap; }
 .sacts:empty { display: none; }
@@ -749,21 +760,21 @@ button.month:active { background: var(--panel); }
 .shead { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .shead p { flex: 1; font-size: var(--t-note); line-height: var(--l-text); color: var(--mist); }
 .shead .grow { flex: 1; }
-.sheet .verses { margin-top: 12px; }
-.vfish { display: flex; align-items: center; justify-content: center; min-height: 72px; margin: 2px 0 14px; }
-.vmeta { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: var(--t-small); color: var(--mist); margin: -6px 0 16px; }
-.vcard { margin: 0 4px 6px; padding: 14px 16px 16px; background: var(--paper); color: var(--ink); --b: var(--shade); }
-.vcard p.text { margin-top: 10px; font-family: var(--font-verse); font-size: var(--v-text); line-height: var(--l-verse); text-wrap: pretty; hanging-punctuation: first last; }
+.sheet .verses { margin-top: var(--row); }
+.vfish { display: flex; align-items: center; justify-content: center; min-height: 72px; margin: 0 0 var(--block); }
+.vmeta { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: var(--t-small); color: var(--mist); margin: -8px 0 var(--block); }
+.vcard { margin: 0 0 8px; padding: 12px var(--pad) var(--pad); background: var(--paper); color: var(--ink); --b: var(--shade); }
+.vcard p.text { margin-top: 8px; font-family: var(--font-verse); font-size: var(--v-text); line-height: var(--l-verse); text-wrap: pretty; hanging-punctuation: first last; }
 .vcard p.text.xlong { font-size: var(--v-long); }
 
 /* ---------- usage: how close the Pi is to each Bible service's limits. Numbers do the talking. ---------- */
-.prov { margin: 16px 4px 4px; padding: 12px 14px 14px; background: var(--panel); }
+.prov { margin: var(--block) 0 0; padding: 12px var(--pad) var(--pad); background: var(--panel); }
 .pvhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .pv { font-size: var(--t-head); font-weight: var(--w-strong); line-height: var(--l-tight); }
 .pv small { display: block; margin-top: 3px; font-size: var(--t-note); font-weight: var(--w-text); color: var(--mist); }
 .stat { display: flex; align-items: center; gap: 6px; padding-top: 5px; font-size: var(--t-small); color: var(--mist); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stat.fail { color: var(--warn); }
-.gauge { margin-top: 14px; }
+.gauge { margin-top: var(--block); }
 .ghead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: var(--t-small); color: var(--mist); }
 .ghead small { margin-left: 8px; font-size: var(--t-note); }
 .gv { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -774,7 +785,7 @@ button.month:active { background: var(--panel); }
 .bar.warn i.on { background: var(--warn); }
 .bar.bad i.on { background: var(--bad); }
 .uline { margin-top: 12px; font-size: var(--t-small); color: var(--mist); }
-.d30 { margin-top: 16px; }
+.d30 { margin-top: var(--block); }
 .cap { display: flex; justify-content: space-between; font-size: var(--t-note); color: var(--mist); font-variant-numeric: tabular-nums; }
 .bars30 { display: flex; align-items: flex-end; gap: 2px; height: 30px; margin-top: 4px; }
 .bars30 i { flex: 1; background: var(--foam); }
@@ -803,7 +814,7 @@ button.month:active { background: var(--panel); }
 .trophy .cast { transform: translate(var(--step), var(--step)); } /* a hard shadow, one of the fish's own pixels down and right */
 .trophy.picked { z-index: 3; outline: var(--u) solid var(--accent); outline-offset: 3px; }
 .wall.moving { cursor: crosshair; }
-.movebar { position: absolute; z-index: 4; left: 16px; right: 88px; bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 4px 4px 14px; background: var(--ground); font-size: var(--t-body); font-weight: var(--w-strong); }
+.movebar { position: absolute; z-index: 4; left: var(--edge); right: 88px; bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 4px 4px 14px; background: var(--ground); font-size: var(--t-body); font-weight: var(--w-strong); }
 .trophy.lift { z-index: 3; cursor: grabbing; }
 .trophy.lift .cast { transform: translate(calc(2 * var(--step)), calc(2 * var(--step))); }
 .trophy.drop { animation: settle 240ms steps(4); }
@@ -837,8 +848,6 @@ button.month:active { background: var(--panel); }
   .plan .vopen > :first-child { margin-inline: -8px -6px; }
   .plan .vrow { gap: 0; }
   .vrow .ref { font-size: var(--t-body); }
-  .past { padding-inline: 2px; } /* seven days a finger wide */
-  .past .range, .past .chips { padding-inline: 8px; }
   .key { gap: 4px 9px; margin-inline: 0; }
   .key li { gap: 4px; }
 }
@@ -846,15 +855,15 @@ button.month:active { background: var(--panel); }
 @media (max-height: 700px) {
   :root { --scene-h: 210px; }
   .deep { padding-bottom: 12px; }
-  .strip { margin-top: 10px; }
-  .verses { gap: 10px; margin-top: 12px; }
+  .strip { margin-top: 12px; }
+  .verses { gap: 8px; margin-top: 12px; }
   .date { padding-top: calc(var(--top) + 7px); padding-bottom: 7px; }
   .strip { padding-top: 4px; }
   .verse { min-height: 50px; }
   .verses:not(.tight) .vopen { min-height: 50px; padding-top: 3px; padding-bottom: 3px; }
-  .verses.many { gap: 6px; margin-top: 10px; }
+  .verses.many { gap: 6px; margin-top: 12px; }
   .verses.many .vopen { min-height: 44px; padding-top: 0; padding-bottom: 0; }
-  #cta { padding: 8px 20px 10px; }
+  #cta { padding: 8px var(--edge) 12px; }
   .go { height: 60px; }
 }
 /* A phone on its side: the verse on the left at full height, the two answers beside it, and no strip of water. */

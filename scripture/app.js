@@ -3003,7 +3003,7 @@
     const grown = s.grown || [];
     // Screen pixels per sprite pixel among the landed fish: the same for all, as large as every one of them fits in its column.
     const across = Math.min(3, landed.length || 1);
-    const room = (practice.clientWidth - 32 - 8 * (across - 1)) / across;
+    const room = (practice.clientWidth - 40 - 8 * (across - 1)) / across;
     const hk = Math.max(2, Math.min(landed.length > 3 ? 3 : 6, ...landed.map((id) => Math.floor(room / fishBox(fishOf(id)).w) - (grown.includes(id) ? 1 : 0))));
     practice.innerHTML = '<div class="fin"><div class="finview cuts">'
       + sceneHTML({ lit: lit && !lighting, pose: 'catch', fish: goalIds(t).filter((id) => !gotToday(id)), held: landed.length ? fishOf(landed[landed.length - 1]) : '' })
