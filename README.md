@@ -8,14 +8,14 @@ Memorize Scripture, one fish at a time.
 <img src="site/shots/dusk.webp" width="200" alt="The lake at dusk, with this week's verses">
 <img src="site/shots/letters.webp" width="200" alt="Practicing Psalm 119:105 from first letters">
 <img src="site/shots/cabin.webp" width="200" alt="Fish on the cabin wall">
-<img src="site/shots/tackle.webp" width="200" alt="The tackle box of themes">
+<img src="site/shots/places.webp" width="200" alt="Choosing where to fish">
 </p>
 
 Every verse is a fish, one of 153 real freshwater species. Pick a few for the week, practice them a little each day, and the ones you know end up on the cabin wall.
 
 - **Four steps:** Read, Fade, Letters, Memory. A verse moves up the day after you get it without a hint.
 - **The lake keeps your hours:** dawn, day, late sun, dusk and night, by the real clock.
-- **Achievements** win clothes for the fisherman and things for the cabin.
+- **77 achievements** win clothes for the fisherman, things for the cabin and six more places to fish, from a hidden waterfall to the Sea of Galilee.
 - **Lures** mark your themes, and each one can be practiced on its own.
 - **History** by week, month and year, with your streak.
 - Made for a phone. Add it to the home screen and it opens offline too.
@@ -42,6 +42,8 @@ For the real thing, put your own keys in `server/.env`: the ESV comes from [Cros
 ### On a Raspberry Pi
 
 Copy the folder over and run `sh pi/setup.sh` on the Pi. It starts the server at every boot and uses [Tailscale](https://tailscale.com) to let your own devices reach it over https, and nobody else.
+
+To share it with friends, make your own account first, then run `sh pi/public.sh`. It opens the app to the internet through Tailscale Funnel. Only people with the link you make for friends in Settings can join.
 
 ## What is where
 

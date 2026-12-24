@@ -1,14 +1,16 @@
-// node rules.test.js <scripture folder>: builds records and proves each rule turns on exactly when it should.
+// node awards.test.js <scripture folder>: builds records and proves each rule turns on exactly when it should.
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const DIR = process.argv[2];
 global.window = {};
 for (const f of ['books.js', 'fish-1.js', 'fish-2.js', 'fish-3.js', 'fish-4.js', 'fish-5.js', 'fish-6.js', 'rarity.js', 'awards.js']) (0, eval)(fs.readFileSync(path.join(DIR, f), 'utf8'));
 const A = window.Awards, FISH = window.FISH.map((f) => f.id);
 const wanted = Object.keys(A.prizes);
-assert.equal(wanted.length, 53); assert.equal(A.list.length, 53);
+assert.equal(wanted.length, 77); assert.equal(A.list.length, 77);
 assert.deepEqual(A.list.map((a) => a.prize).sort(), wanted.slice().sort());
 assert.deepEqual(Object.keys(A.prizes).sort(), wanted.slice().sort());
-assert.equal(new Set(A.list.map((a) => a.id)).size, 53);
+assert.equal(new Set(A.list.map((a) => a.id)).size, 77);
+assert.deepEqual(['wear', 'room', 'place'].map((kind) => wanted.filter((id) => A.prizes[id].kind === kind).length), [35, 36, 6]);
+wanted.forEach((id) => assert.equal(A.prizes[id].kind === 'place', /^place_/.test(id), id));
 wanted.filter((id) => /^(hat|coat|neck|legs|boots|rod)_/.test(id)).forEach((id) => { assert.equal(A.prizes[id].kind, 'wear'); assert.equal(A.prizes[id].slot, id.split('_')[0]); });
 assert(A.list.every((a) => A.groups.some((g) => g.id === a.group) && a.level >= 1 && a.level <= 5 && !/[<>]/.test(a.text)));
 
@@ -59,13 +61,21 @@ step('caught-10', (r) => r.v('ROM.8.1-9', D1).v('ROM.8.3', D1), (r) => r.v('ROM.
 step('learned-25', (r) => r.v('ROM.8.1-24').v('ROM.8.30', D4), (r) => r.v('ROM.8.1-24').v('ROM.8.30'), 24, 25);
 step('learned-100', (r) => r.v('PSA.119.1-99'), (r) => r.v('PSA.119.1-100'), 99, 100);
 const weeks = (r, keys) => { r.v('ROM.8.1', { days: 0 }); keys.forEach((k) => { r.state.weeks[k] = ['ROM.8.1']; }); return r; }; // 2026-06-10 is a Wednesday, its week starts June 7
+step('learned-10', (r) => r.v('ROM.8.1-9').v('ROM.8.30', D4), (r) => r.v('ROM.8.1-9').v('ROM.8.30'), 9, 10);
+step('learned-50', (r) => r.v('PSA.119.1-49'), (r) => r.v('PSA.119.1-50'), 49, 50);
+const heart = (n) => (r) => { r.state.byHeart = {}; range(n, (i) => { r.v('ROM.8.' + i, D1); r.state.byHeart['ROM.8.' + i] = '2026-06-0' + (i % 9 + 1); }); return r; };
+step('by-heart', (r) => r.v('ROM.8.1'), heart(1), 0, 1);
+step('by-heart-20', heart(19), heart(20), 19, 20);
+{ const r = heart(1)(rec('2026-06-01')); assert.equal(r.at('by-heart').have, 0); r.today = '2026-06-02'; assert(r.at('by-heart').done); } // the day counts, for replay
 step('plan-ahead', (r) => { weeks(r, ['2026-06-07', '2026-06-21']); r.v('ROM.8.2', { days: 0 }); r.state.weeks['2026-06-14'] = ['ROM.8.1', 'ROM.8.2', 'gone']; return r; }, (r) => { many(r, ['ROM.8.1', 'ROM.8.2', 'ROM.8.3'], { days: 0 }); r.state.weeks['2026-06-14'] = ['ROM.8.1', 'ROM.8.2', 'ROM.8.3']; return r; }, 2, 3);
 step('small-fry', (r) => r.v('1TH.5.16', { text: 'one two three four five six' }), (r) => r.v('1TH.5.16', { text: 'one two — three four five.' }), 0, 1);
 assert(!rec().v('1TH.5.16', { text: '' }).at('small-fry').done); assert(!rec().v('1TH.5.16-17', { text: 'two words' }).at('small-fry').done);
 step('versions', (r) => { many(r, ['ROM.1.1', 'ROM.1.2', 'ROM.1.3'], D1); r.state.versions = { 'ROM.1.2': 'nlt' }; return r; }, (r) => { many(r, ['ROM.1.1', 'ROM.1.2', 'ROM.1.3'], D1); r.state.versions = { 'ROM.1.2': 'nlt', 'ROM.1.3': 'nasb' }; return r; }, 2, 3);
 
 const say = (n, t) => (r) => many(r, range(n, (i) => 'ISA.40.' + i), { text: t });
-for (const [id, n, yes, no] of [['word-fish', 1, ['a great fish', 'fishers of men', 'cast the net', 'two fishes', 'Fishermen came'], ['selfish', 'network', 'finish']], ['word-peace', 3, ['Peace to you', 'the peacemakers', 'peaceable'], ['piece', 'appeased']],
+for (const [id, n, yes, no] of [['word-fish', 1, ['a great fish', 'fishers of men', 'cast the net', 'two fishes', 'Fishermen came'], ['selfish', 'network', 'finish']], ['word-flower', 1, ['the flower fades', 'lilies of the field', 'a lily', 'it blossoms? no: a blossom'], ['flowered', 'deflower']], ['word-bread', 3, ['daily bread', 'five loaves', 'a loaf'], ['breadth', 'loafer']],
+  ['word-rest', 3, ['I will give you rest', 'He rested', 'resting'], ['the rest-less'.replace('-', ''), 'forest', 'restore', 'arrest', 'wrest']], ['word-snow', 2, ['white as snow', 'hoarfrost', 'Ice?', 'frost'], ['voice', 'price', 'icon']], ['word-star', 3, ['the stars', 'a star'], ['start', 'starve', 'mustard']],
+  ['word-peace', 3, ['Peace to you', 'the peacemakers', 'peaceable'], ['piece', 'appeased']],
   ['word-sheep', 3, ['the lambs', 'my shepherd', 'Sheep.'], ['lambent', 'sheepish']], ['word-storm', 3, ['a whirlwind', 'it rained: no, rain', 'stormy', 'the winds'], ['window', 'train', 'winding', 'brainstorm']],
   ['word-light', 5, ['light’s', 'lights', 'Light'], ['lightning', 'delight', 'slightly', 'enlighten']], ['word-water', 5, ['waters', 'water', 'watered'], ['underwater', 'waterproof']],
   ['word-joy', 5, ['Rejoice always', 'joyful', 'rejoicing', 'joy'], ['enjoy', 'joyride']], ['word-love', 10, ['Love', 'loves', 'loved', 'loveth', 'loving', 'love’s'], ['beloved', 'lovely', 'glove', 'cloven']]]) {
@@ -93,6 +103,19 @@ const B = window.BOOKS.map((b) => b.id + '.1.1');
 step('books-25', (r) => many(r, B.slice(0, 24)), (r) => many(r, B.slice(0, 25)), 24, 25);
 step('books-66', (r) => many(r, B.slice(0, 65)), (r) => many(r, B), 65, 66);
 
+step('peter', (r) => r.v('1PE.1.1').v('2PE.1.1', D4), (r) => r.v('1PE.1.1').v('2PE.1.1'), 1, 2);
+step('books-10', (r) => many(r, B.slice(0, 9)).v('GEN.2.1'), (r) => many(r, B.slice(0, 10)), 9, 10);
+each('one-chapter', ['OBA', 'PHM', '2JN', '3JN', 'JUD']);
+const four = (r, last) => { ['MAT', 'MRK', 'LUK'].forEach((b) => r.v(b + '.5.1-14')); return r.v('JHN.5.1-' + last); };
+step('gospels-12', (r) => four(r, 11), (r) => four(r, 12), 47, 48); // more of one does not make up for another
+
+step('runner', (r) => r.v('1CO.9.24').v('1CO.9.25', D4).v('1CO.9.26'), (r) => r.v('1CO.9.24-25'), 1, 2);
+step('good-shepherd', (r) => r.v('JHN.10.10-11').v('JHN.11.25'), (r) => r.v('JHN.10.10-11').v('JHN.10.14'), 2, 3);
+const known = (r, key, n) => { r.lengths[key] = n; return r; };
+step('psalm-23', (r) => known(r, 'PSA.23', 6).v('PSA.23.1-5').v('PSA.24.6'), (r) => known(r, 'PSA.23', 6).v('PSA.23.1-6'), 5, 6);
+assert.deepEqual(rec().v('PSA.23.1-6').at('psalm-23'), { have: 0, need: 1, done: false });
+step('baptist', (r) => many(r, ['MAT.3.1', 'MRK.1.1', 'LUK.3.1', 'JHN.3.1']), (r) => many(r, ['MAT.3.1', 'MRK.1.1', 'LUK.3.1', 'JHN.1.1']), 3, 4);
+step('ascents', (r) => many(r, range(7, (n) => 'PSA.' + (119 + n) + '.1')).v('PSA.121.2').v('PSA.119.1').v('PSA.135.1'), (r) => many(r, range(8, (n) => 'PSA.' + (126 + n) + '.1')), 7, 8);
 step('same-book', (r) => many(r, ['ROM.1.1', '1CO.1.1'], D1), (r) => many(r, ['ROM.1.1', 'ROM.9.1'], D1), 1, 2);
 step('first-passage', (r) => many(r, ['ROM.1.1', 'ROM.1.2'], D1), (r) => r.v('ROM.1.1-2', D1), 0, 1);
 const psalm = (r, k) => { r.lengths['PSA.23'] = k; return r; };
@@ -109,6 +132,10 @@ step('joseph', (r) => many(r, J.slice(1)).v('GEN.38.1').v('GEN.36.1'), (r) => ma
 
 step('first-day', (r) => r.v('ROM.1.1', D1), (r) => r.met('2026-06-09'), 0, 1);
 for (const n of [3, 7, 30, 100, 365]) { const id = 'streak-' + n; step(id, (r) => r.met(plus(r.today, 1 - n + 1), n - 1), (r) => r.met(plus(r.today, 1 - n), n), n - 1, n); assert.equal(rec().met('2025-01-01', n - 1).at(id).have, 0); assert(rec().met('2024-01-01', n).at(id).done); }
+const apart = (n) => (r) => { r.v('ROM.1.1', { days: 0 }); range(n, (i) => { r.state.days[plus('2025-06-01', 2 * i)] = { got: ['ROM.1.1'], met: false }; }); r.state.days['2025-05-01'] = { got: [], met: false }; return r; };
+step('days-14', apart(13), apart(14), 13, 14);
+step('days-200', apart(199), apart(200), 199, 200);
+step('new-year', (r) => r.met('2025-12-31', 1, ['x']).met('2026-01-02', 1, ['x']), (r) => r.met('2026-01-01', 1, ['x']), 0, 1);
 step('christmas', (r) => { r.v('ROM.1.1', D1); r.state.days['2025-12-24'] = r.state.days['2025-12-26'] = { got: ['ROM.1.1'], met: true }; return r; }, (r) => { r.v('ROM.1.1', D1); r.state.days['2025-12-25'] = { got: ['ROM.1.1'], met: false }; return r; }, 0, 1);
 const gap = (n) => (r) => r.met('2026-03-01', 1, ['x']).met(plus('2026-03-01', n + 1), 1, ['x']);
 step('back', gap(6), gap(7), 0, 1);
@@ -130,9 +157,12 @@ step('rare', (r) => r.v('ROM.1.1', { tier: 'rare', days: 0 }).v('ROM.1.2', D1), 
 step('legend', (r) => r.v('ROM.1.1', { tier: 'rare', days: 1 }), (r) => r.v('ROM.1.1', { tier: 'legend', days: 1 }), 0, 1);
 const hang = (r, ids, o) => { many(r, ids, o); r.state.wall = ids.map((id) => ({ id })); return r; };
 step('wall-3', (r) => { hang(r, ['ROM.1.1', 'ROM.1.2', 'ROM.1.3']); r.state.wall.pop(); r.state.wall.push({ id: 'gone' }); return r; }, (r) => hang(r, ['ROM.1.1', 'ROM.1.2', 'ROM.1.3']), 2, 3);
+step('wall-10', (r) => hang(r, range(9, (n) => 'ROM.1.' + n)), (r) => hang(r, range(10, (n) => 'ROM.1.' + n)), 9, 10);
+step('special-5', (r) => many(r, range(4, (n) => 'ROM.1.' + n), { tier: 'rare', days: 1 }).v('ROM.2.1', D1), (r) => many(r, range(4, (n) => 'ROM.1.' + n), { tier: 'rare', days: 1 }).v('ROM.2.1', { tier: 'legend', days: 1 }), 4, 5);
 step('grown', (r) => r.v('ROM.1.1', { days: 29 }), (r) => r.v('ROM.1.1', { days: 30 }), 29, 30);
 assert.equal(FISH.length, 153);
 const net = (n) => (r) => { FISH.slice(0, n).forEach((f, i) => r.v('PSA.' + (i + 1) + '.1', { days: 1, fish: f })); return r.v('GEN.1.1', { days: 1, fish: FISH[0] }); };
+step('species-40', net(39), net(40), 39, 40);
 step('all-fish', net(152), net(153), 152, 153);
 assert.deepEqual(A.list.map((a) => a.id).filter((id) => !tested.has(id)), []);
 
@@ -149,7 +179,7 @@ assert.deepEqual(A.list.map((a) => a.id).filter((id) => !tested.has(id)), []);
   const cnt = {}; Object.values(r.state.days).forEach((d) => d.got.forEach((g) => { cnt[g] = (cnt[g] || 0) + 1; })); r.ctx.keeper = (id) => cnt[id] >= 5; const b = r.ctx.best(), s = r.ctx.streak(); r.ctx.best = () => b; r.ctx.streak = () => s;
   const t = performance.now(); for (let i = 0; i < 20; i++) A.check(r.ctx); console.log('heavy year, one check:', ((performance.now() - t) / 20).toFixed(2), 'ms');
 }
-const by = {}; A.list.forEach((a) => { by[a.level] = (by[a.level] || 0) + 1; }); console.log('all 53 rules proven; levels', by, 'shown', A.list.filter((a) => a.shown).length);
+const by = {}; A.list.forEach((a) => { by[a.level] = (by[a.level] || 0) + 1; }); console.log('all 77 rules proven; levels', by, 'shown', A.list.filter((a) => a.shown).length);
 { // replay: each award has the day it was earned, the same day a daily settle would have given it
   const build = () => { const r = rec('2026-06-10'); for (let i = 0; i < 40; i++) r.state.days[plus('2026-05-02', i)] = { got: ['ROM.8.1', 'GEN.1.1-2', i > 20 ? 'JON.1.1' : 'MRK.1.1'], met: i !== 9 }; ['ROM.8.1', 'GEN.1.1-2', 'JON.1.1', 'MRK.1.1'].forEach((id) => r.v(id, { days: 0, text: 'love' })); r.state.lures = [{ id: 'g1' }]; r.state.tied = { 'ROM.8.1': ['g1'] }; return r; };
   const a = build(); const t = performance.now(); A.replay(a.ctx);

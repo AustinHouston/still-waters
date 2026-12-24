@@ -109,7 +109,13 @@
 /* ---------- signing in (account.js) ---------- */
 .ac-me, .ac-people li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-top: 6px; font-size: 1.0625rem; overflow-wrap: anywhere; }
 .ac-wide { width: 100%; margin-top: 10px; }
-.ac-people .undo { flex: none; background: var(--fill); }
+.ac-people .undo, .ac-link .undo, .ac-has { flex: none; background: var(--fill); }
+.ac-people li { flex-wrap: wrap; }
+.ac-two { display: flex; gap: 10px; }
+.ac-sure { flex: 1 0 100%; margin-top: 10px; font-size: 1rem; line-height: 1.4; }
+.ac-sure .ac-two { margin-top: 8px; }
+.ac-relink { margin-top: 12px; }
+.ac-has { display: block; margin: 14px auto 0; }
 .ac-link { margin-top: 14px; padding-top: 12px; border-top: 2px solid var(--line); }
 .ac-url { margin-top: 6px; font-size: 0.9375rem; line-height: 1.4; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .ac-said { margin-top: 10px; font-size: 0.9375rem; font-weight: 600; line-height: 1.4; }

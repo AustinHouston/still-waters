@@ -55,6 +55,12 @@ section p { margin-top: 18px; color: var(--mist); }
 .fish li { display: grid; justify-items: center; gap: 10px; font-size: 0.9375rem; line-height: 1.2; color: var(--mist); }
 .fish img { image-rendering: pixelated; }
 
+.wide { margin: 40px -24px 0; overflow-x: auto; }
+.wide img { width: auto; max-width: none; height: 460px; }
+.places ul { display: grid; gap: 28px; margin: 40px 0 0; padding: 0; list-style: none; }
+.places img { width: 100%; image-rendering: pixelated; }
+.places span { display: block; margin-top: 10px; font-size: 1.125rem; font-weight: 600; line-height: 1.3; }
+
 .steps ol { display: grid; grid-auto-flow: column; grid-auto-columns: min(66vw, 250px); gap: 22px; margin: 40px -24px 0; padding: 0 24px 28px; list-style: none; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 24px; }
 .steps li { scroll-snap-align: start; }
 .steps h3 { margin-top: 22px; font-size: 1.375rem; }
@@ -77,16 +83,20 @@ footer p { max-width: 1180px; margin: 0 auto; }
 @media (min-width: 900px) {
   main { padding: 0 48px; }
   section { padding: 110px 0; }
-  .beside { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; gap: 72px; }
+  .beside { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: center; gap: clamp(32px, 5vw, 72px); }
   .beside > .phone { width: 330px; }
-  .pair .phone { width: 300px; }
-  .pair .phone + .phone { margin: 90px 0 0 -40px; }
+  .wide { margin-inline: 0; }
+  .wide img { width: 100%; height: auto; }
+  .places ul { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; }
+  .pair .phone { width: min(300px, 55%); }
+  .pair .phone + .phone { margin: 90px 0 0 max(-40px, -10%); }
   .steps ol { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: row; gap: 32px; margin-inline: 0; padding-inline: 0; overflow: visible; }
-  .line { display: block; position: absolute; top: 0; left: var(--linex); width: 2px;  background: rgb(255 255 255 / 0.4); -webkit-mask: linear-gradient(#000 var(--gap), transparent 0 var(--on), #000 0); mask: linear-gradient(#000 var(--gap), transparent 0 var(--on), #000 0); }
+  .line { display: block; position: absolute; top: 0; left: var(--linex); width: 2px;  background: rgb(255 255 255 / 0.4); -webkit-mask: var(--gaps); mask: var(--gaps); }
   .school .fish { max-width: none; width: calc(var(--linex) - (100vw - min(1180px, 100vw - 96px)) / 2 - 60px); margin-inline: max(0px, (100vw - 96px - 1180px) / 2) 0; justify-content: flex-start; }
   .landed { justify-items: start; min-height: 560px; align-content: center; text-align: left; }
   .landed .catch { position: absolute; top: 250px; left: calc(var(--linex) - (100vw - min(1180px, 100vw - 96px)) / 2 - 168px); width: 336px; margin: 0; transform: rotate(-90deg); }
 }
+@media (min-width: 560px) and (max-width: 899px) { .places ul { grid-template-columns: 1fr 1fr; gap: 24px 18px; } }
 /* Wide enough for the words to stand in the open sky, between the branch and the sun. */
 @media (min-width: 1100px) {
   .lake { height: calc(118px * var(--k)); max-height: max(100vh, 108px * var(--k)); }

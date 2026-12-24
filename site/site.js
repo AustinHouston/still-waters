@@ -30,10 +30,17 @@
     const fish = document.querySelector('.catch').getBoundingClientRect();
     root.style.setProperty('--linex', Math.round(root.clientWidth / 2 + (float - ART / 2) * k) + 'px');
     line.style.height = fish.top + 6 - main.top + up + 'px';
-    const words = document.querySelector('.steps h3').getBoundingClientRect(); // it passes behind the phones, and leaves the words under them alone
-    const foot = document.querySelector('.steps ol').getBoundingClientRect();
-    line.style.setProperty('--gap', words.top - 12 - main.top + up + 'px');
-    line.style.setProperty('--on', foot.bottom + 12 - main.top + up + 'px');
+    // It passes behind pictures, and leaves words alone: those under the pictures, and any line of text long enough to reach it.
+    const words = Array.from(document.querySelectorAll('.steps li, .places li'), (li) => [li.querySelector('img').getBoundingClientRect().bottom, li.getBoundingClientRect().bottom]);
+    const x = root.clientWidth / 2 + (float - ART / 2) * k;
+    document.querySelectorAll('main h2, main section > p').forEach((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      Array.from(text.getClientRects()).filter((r) => r.right > x - 8).forEach((r) => words.push([r.top, r.bottom - 8]));
+    });
+    words.sort((a, b) => a[0] - b[0]);
+    const rows = words.filter((r, i) => !i || r[0] !== words[i - 1][0]).map((r) => r.map((y, i) => y - main.top + up + (i ? 10 : 2) + 'px'));
+    line.style.setProperty('--gaps', 'linear-gradient(' + rows.map((r) => '#000 0 ' + r[0] + ', transparent 0 ' + r[1]).join(', ') + ', #000 0)');
     paint();
   }
   function choose(phase) {

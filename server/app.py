@@ -14,8 +14,13 @@ taken, bad_password, bad_invite and wait (a refused sign-in), not_found (no such
 file; the details are printed here).
 
 People: until someone makes an account there is one record, kept for whoever comes. The first account made is the owner's and
-takes that record over. From then on everything but signing in and sending a message needs an account, and a new one needs an
-invitation from the owner: a link that works once, for a week. Passwords are kept only as scrypt hashes, sign-ins and invitations as SHA-256.
+takes that record over. From then on everything but signing in needs an account, and a new one needs the owner's friends link. That link
+is the same for everyone and works until the owner makes another. A link for someone's new password works once, for a week.
+Passwords are kept only as scrypt hashes, sign-ins and password links as SHA-256.
+
+This is safe to put on the public internet through Tailscale Funnel (pi/public.sh). What that rests on: only 127.0.0.1 can connect here, so
+every request from outside comes through Tailscale, which writes X-Forwarded-For itself; wrong passwords are counted per address, per name
+and in all; a connection that stalls is dropped; and nothing but the app's own files is given to someone who has not signed in.
 
 The app's own record (weeks, days, fish; never Bible text) is copied here by PUT /api/state. Earlier copies stay in the
 record table, so a bad one can be undone by hand: delete that person's newest rows and the one before them is current again.
@@ -39,6 +44,7 @@ import secrets
 import sqlite3
 import ssl
 import sys
+import threading
 import time
 import traceback
 import urllib.error
@@ -61,7 +67,11 @@ MESSAGE_BYTES, MESSAGE_CHARS, FACT_CHARS = 16_000, 2000, 200
 MESSAGES_HOURLY, MESSAGES_KEPT = 20, 500  # from everyone together: behind a proxy one sender cannot be told from another
 ACCOUNT_BYTES, NAME_CHARS, PASSWORD_CHARS = 2000, 24, (8, 200)
 SIGN_IN_DAYS, INVITE_DAYS = 365, 7
-TRIES_NAME, TRIES_ALL, TRIES_SECONDS = 10, 60, 900  # wrong passwords allowed in a quarter of an hour, for one name and for everyone together
+PEOPLE = 20  # the friends link can be passed on, so there is an end to how many it lets in
+TRIES_ADDRESS, TRIES_NAME, TRIES_ALL, TRIES_SECONDS = 10, 40, 300, 900  # wrong passwords allowed in a quarter of an hour: from one address, for one name, and in all
+COMMON_PASSWORDS = 'password password1 password12 password123 passw0rd 12345678 123456789 1234567890 qwertyui qwerty12 qwerty123 qwertyuiop 1q2w3e4r iloveyou iloveyou1 sunshine princess football baseball superman welcome1 letmein1 trustno1 abcd1234 abc12345 jesus123 jesuschrist stillwaters'.split() + ['still waters']
+STALL_SECONDS, BODY_SECONDS, CONNECTIONS = 15, 30, 200  # how long a silent connection is kept, how long a whole body may take, and how many are answered at once
+PAGE_RULES = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
 TOKEN_CHARS = 16  # a shorter CREATOR_TOKEN could be guessed, so it opens nothing
 STATE_COPIES, STATE_DAYS = 10, 30  # what is kept of it: the last copies, and the last one of each of the last days it changed
 ESV_DAILY_CALLS, ESV_HOURLY_CALLS, ESV_STORED_VERSES = 5000, 1000, 500
@@ -103,10 +113,12 @@ CREATE TABLE IF NOT EXISTS record (person INTEGER, saved_at INTEGER, stored_at T
 CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE, salt BLOB, password BLOB, owner INTEGER, made_at TEXT);
 CREATE TABLE IF NOT EXISTS sign_in (token TEXT PRIMARY KEY, person INTEGER, at TEXT);
 CREATE TABLE IF NOT EXISTS invite (code TEXT PRIMARY KEY, person INTEGER, at TEXT);
+CREATE TABLE IF NOT EXISTS friends_link (code TEXT);
 CREATE TABLE IF NOT EXISTS message (number INTEGER PRIMARY KEY, id TEXT UNIQUE, kind TEXT, text TEXT, facts TEXT, at TEXT, read INTEGER DEFAULT 0);
 """
 
-wrong_tries = []  # (when, name) of each wrong password; forgotten at a restart
+wrong_tries = []  # (when, address, name) of each wrong password; forgotten at a restart
+hashing = threading.Semaphore(2)  # each hash takes 16 MB and a moment of a whole core, so many at once wait their turn
 
 
 def digest(secret):
@@ -114,7 +126,8 @@ def digest(secret):
 
 
 def scrypt(password, salt):
-    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+    with hashing:
+        return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
 
 
 class ApiError(Exception):
@@ -214,6 +227,34 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
     extensions_map = SimpleHTTPRequestHandler.extensions_map | {'.webmanifest': 'application/manifest+json'}
+    timeout = STALL_SECONDS
+    path = ''  # for the answer to a request too broken to have one
+    server_version, sys_version = 'StillWaters', ''  # which Python this is, is nobody's business
+
+    def passed_on(self):
+        """Whether Tailscale or another proxy handed this request on, so that it did not start on this machine."""
+        return any(header.lower().startswith(('x-forwarded', 'x-real-ip', 'forwarded', 'via', 'tailscale-', 'cf-')) for header in self.headers)
+
+    def body(self, length):
+        """The request's body. One that trickles in is given up on, or a few hundred of them would keep everyone else out."""
+        ends, got = time.monotonic() + BODY_SECONDS, b''
+        while len(got) < length:
+            piece = self.rfile.read1(length - len(got))
+            if not piece or time.monotonic() > ends:
+                raise ApiError(408, 'offline', 'That took too long to arrive.')
+            got += piece
+        return got
+
+    def end_headers(self):
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Robots-Tag', 'noindex')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        if not self.path.split('?')[0].endswith('-test.html'):  # the test pages have their scripts inside them
+            self.send_header('Content-Security-Policy', PAGE_RULES)
+        super().end_headers()
+
+    def list_directory(self, path):
+        self.send_error(404)
 
     def send_headers(self, status, kind, body, headers):
         """Send everything that comes before the body, and return the body as it should be sent: text is gzipped for a browser that takes it."""
@@ -236,7 +277,7 @@ class Handler(SimpleHTTPRequestHandler):
         Every file carries a tag that changes with it, and the browser is told to ask each time: an unchanged file costs one short 304 answer.
         """
         place = self.translate_path(self.path)
-        if not place.startswith(tuple(f'{ROOT}{folder}' for folder in APP_FOLDERS)):
+        if not place.startswith(tuple(f'{ROOT}{folder}' for folder in APP_FOLDERS)) or (place.endswith('-test.html') and self.passed_on()):
             self.send_error(404)
             return None
         file = Path(place, 'index.html') if place.endswith('/') else Path(place)
@@ -278,6 +319,8 @@ class Handler(SimpleHTTPRequestHandler):
             payload = self.answer(db, url.path, dict(urllib.parse.parse_qsl(url.query)))
         except ApiError as error:
             status, payload = error.status, error.body
+        except TimeoutError:
+            status, payload = 408, {'error': {'code': 'offline', 'message': 'That took too long to arrive.'}}
         except Exception:  # a fault here, or an answer from a service in a shape never seen before: the app still gets JSON, and the details are printed
             traceback.print_exc()
             status, payload = 500, {'error': {'code': 'server', 'message': 'The server could not make sense of that.'}}
@@ -294,8 +337,9 @@ class Handler(SimpleHTTPRequestHandler):
         accounts = bool(db.execute('SELECT 1 FROM person').fetchone())
 
         # /api/me : who is signed in, whether there are accounts here at all, and for the owner everyone who has one
-        # /api/sign-in { name, password } ; /api/join { name, password, code } ; /api/sign-out {} ; /api/invite { person } for the owner: a code for a new friend, or for a new password of that person's
-        if (self.command, path) in (('GET', '/api/me'), ('POST', '/api/sign-in'), ('POST', '/api/join'), ('POST', '/api/sign-out'), ('POST', '/api/invite')):
+        # /api/sign-in { name, password } ; /api/join { name, password, code } ; /api/sign-out {}
+        # For the owner: /api/invite { person }, a code for a new password of that person's, or with null a new friends link, which ends the one before ; /api/remove { person }
+        if (self.command, path) in (('GET', '/api/me'), ('POST', '/api/sign-in'), ('POST', '/api/join'), ('POST', '/api/sign-out'), ('POST', '/api/invite'), ('POST', '/api/remove')):
             if self.command == 'POST':
                 if self.headers.get_content_type() != 'application/json':  # a form on some other site can post here, but not as JSON
                     raise ApiError(415, 'bad_signin', 'Send it as JSON.')
@@ -303,7 +347,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not re.fullmatch('[0-9]{1,4}', length) or int(length) > ACCOUNT_BYTES:
                     raise ApiError(413, 'bad_signin', 'That is too long.')
                 try:
-                    body = json.loads(self.rfile.read(int(length)))
+                    body = json.loads(self.body(int(length)))
                     name, password, code = (body.get(part, '') for part in ('name', 'password', 'code'))
                     name, wanted = ' '.join(name.split()), body.get('person')
                     json.dumps([name, password, code], ensure_ascii=False).encode()  # half of a surrogate pair is not text
@@ -319,9 +363,22 @@ class Handler(SimpleHTTPRequestHandler):
                 if wanted is not None and not db.execute('SELECT 1 FROM person WHERE id = ?', (wanted,)).fetchone():
                     raise ApiError(404, 'bad_name', 'There is nobody like that.')
                 code = secrets.token_urlsafe(18)
+                if wanted is None:
+                    db.execute('DELETE FROM friends_link')
+                    db.execute('INSERT INTO friends_link VALUES (?)', (code,))
+                    db.commit()
+                    return {'code': code}
+                db.execute('DELETE FROM invite WHERE person = ?', (wanted,))
                 db.execute('INSERT INTO invite VALUES (?, ?, ?)', (digest(code), wanted, now.isoformat(timespec='seconds')))
                 db.commit()
                 return {'code': code, 'days': INVITE_DAYS}
+
+            if path == '/api/remove':
+                if not me or not me[2] or wanted == me[0]:
+                    raise ApiError(403, 'private', 'Only the owner can remove someone else.')
+                for table, column in (('sign_in', 'person'), ('invite', 'person'), ('person', 'id')):  # their record stays, in case it was a mistake: numbers are never given out twice
+                    db.execute(f'DELETE FROM {table} WHERE {column} = ?', (wanted,))
+                db.commit()
 
             if path == '/api/sign-out':
                 if token:
@@ -331,31 +388,37 @@ class Handler(SimpleHTTPRequestHandler):
                 return {'person': None, 'accounts': accounts}
 
             if path == '/api/sign-in':
-                wrong_tries[:] = [(at, tried) for at, tried in wrong_tries if at > time.time() - TRIES_SECONDS]
-                if len(wrong_tries) >= TRIES_ALL or sum(tried == name.lower() for at, tried in wrong_tries) >= TRIES_NAME:
+                address = self.headers.get('X-Forwarded-For', self.client_address[0])
+                wrong_tries[:] = [one for one in wrong_tries if one[0] > time.time() - TRIES_SECONDS]
+                if len(wrong_tries) >= TRIES_ALL or sum(one[1] == address for one in wrong_tries) >= TRIES_ADDRESS or sum(one[2] == name.lower() for one in wrong_tries) >= TRIES_NAME:
                     raise ApiError(429, 'wait', 'Too many wrong tries. Wait 15 minutes.')
-                wrong_tries.append((time.time(), name.lower()))  # counted before the slow part, so that many at once are counted too
+                attempt = (time.time(), address, name.lower())
+                wrong_tries.append(attempt)  # counted before the slow part, so that many at once are counted too
                 row = db.execute('SELECT id, name, owner, salt, password FROM person WHERE name = ?', (name,)).fetchone()
                 right = hmac.compare_digest(scrypt(password, row[3] if row else b'nobody'), row[4] if row else b'')  # as slow for a name that is not there
                 if not right:
                     raise ApiError(403, 'bad_signin', 'That name and password do not match.')
-                wrong_tries[:] = [(at, tried) for at, tried in wrong_tries if tried != name.lower()]
+                wrong_tries[:] = [one for one in wrong_tries if one is not attempt]  # only this one: a friend could otherwise wipe the count by signing in between guesses
                 me = row[:3]
 
             if path == '/api/join':
                 invited = db.execute('SELECT person FROM invite WHERE code = ? AND at > ?', (digest(code), (now - timedelta(days=INVITE_DAYS)).isoformat(timespec='seconds'))).fetchone()
-                if accounts and not invited:
-                    raise ApiError(403, 'bad_invite', 'That invitation was used or is too old. Ask for a new one.')
+                friends = db.execute('SELECT code FROM friends_link').fetchone()
+                friend = bool(friends) and hmac.compare_digest(friends[0].encode(), code.encode())
+                if accounts and not invited and not friend:
+                    raise ApiError(403, 'bad_invite', 'That link does not work any more. Ask for a new one.')
                 if len(password) < PASSWORD_CHARS[0]:
                     raise ApiError(400, 'bad_password', f'Use at least {PASSWORD_CHARS[0]} characters.')
+                if password.lower() in COMMON_PASSWORDS or len(set(password)) < 5 or (name and password.lower().strip('0123456789!. ') == name.lower()):
+                    raise ApiError(400, 'bad_password', 'That one is easy to guess. Try three or four words.')
                 salt = secrets.token_bytes(16)
                 hashed = scrypt(password, salt)
                 db.execute('BEGIN IMMEDIATE')  # from here on nobody else can use the same invitation, or be first as well
-                if accounts and not db.execute('DELETE FROM invite WHERE code = ?', (digest(code),)).rowcount:
-                    raise ApiError(403, 'bad_invite', 'That invitation was used or is too old. Ask for a new one.')
+                if invited and not db.execute('DELETE FROM invite WHERE code = ?', (digest(code),)).rowcount:
+                    raise ApiError(403, 'bad_invite', 'That link was used already. Ask for a new one.')
                 if not accounts and db.execute('SELECT 1 FROM person').fetchone():
-                    raise ApiError(403, 'bad_invite', 'Someone was first. Ask for an invitation.')
-                if accounts and invited[0]:  # a new password: whoever was signed in with the old one is not any more
+                    raise ApiError(403, 'bad_invite', 'Someone was first. Ask for the friends link.')
+                if invited and invited[0]:  # a new password: whoever was signed in with the old one is not any more
                     db.execute('UPDATE person SET salt = ?, password = ? WHERE id = ?', (salt, hashed, invited[0]))
                     db.execute('DELETE FROM sign_in WHERE person = ?', (invited[0],))
                     me = db.execute('SELECT id, name, owner FROM person WHERE id = ?', (invited[0],)).fetchone()
@@ -363,14 +426,16 @@ class Handler(SimpleHTTPRequestHandler):
                     if not 0 < len(name) <= NAME_CHARS or not name.isprintable():
                         raise ApiError(400, 'bad_name', f'Use a name of up to {NAME_CHARS} letters.')
                     if db.execute('SELECT 1 FROM person WHERE name = ?', (name,)).fetchone():
-                        raise ApiError(409, 'taken', 'Someone here has that name already.')
+                        raise ApiError(409, 'taken', 'Someone here has that name already. If it is you, sign in instead.')
+                    if db.execute('SELECT COUNT(*) FROM person').fetchone()[0] >= PEOPLE:
+                        raise ApiError(403, 'full', 'There is no room for more people. Ask the owner.')
                     number = db.execute('INSERT INTO person (name, salt, password, owner, made_at) VALUES (?, ?, ?, ?, ?)', (name, salt, hashed, not accounts, now.isoformat(timespec='seconds'))).lastrowid
                     if not accounts:
                         db.execute('UPDATE record SET person = ? WHERE person = 0', (number,))  # what was kept here before there were accounts is the owner's
                     me = (number, name, int(not accounts))
                 accounts = True
 
-            if self.command == 'POST':
+            if path in ('/api/sign-in', '/api/join'):
                 fresh = secrets.token_urlsafe(32)
                 db.execute('DELETE FROM sign_in WHERE at <= ?', (since,))
                 db.execute('INSERT INTO sign_in VALUES (?, ?, ?)', (digest(fresh), me[0], now.isoformat(timespec='seconds')))
@@ -379,9 +444,10 @@ class Handler(SimpleHTTPRequestHandler):
                 self.cookie = f'stillwaters={fresh}; Path=/; Max-Age={SIGN_IN_DAYS * 86400}; HttpOnly; SameSite=Strict{secure}'
             people = db.execute('SELECT id, name FROM person ORDER BY id').fetchall() if me and me[2] else []
             has = bool(me and db.execute('SELECT 1 FROM record WHERE person = ?', (me[0],)).fetchone())
-            return {'person': me and {'id': me[0], 'name': me[1], 'owner': bool(me[2]), 'record': has}, 'accounts': accounts, 'people': [{'id': number, 'name': friend} for number, friend in people]}
+            return {'person': me and {'id': me[0], 'name': me[1], 'owner': bool(me[2]), 'record': has}, 'accounts': accounts, 'people': [{'id': number, 'name': friend} for number, friend in people],
+                'link': db.execute('SELECT code FROM friends_link').fetchone()[0] if people and db.execute('SELECT 1 FROM friends_link').fetchone() else None}
 
-        if accounts and not me and (self.command, path) != ('POST', '/api/message') and path != '/api/messages':
+        if accounts and not me and path != '/api/messages':
             raise ApiError(401, 'signin', 'Sign in first.')
 
         # /api/message : a message to the creator, { id, kind, text, facts }. The phone makes up the id, so one sent twice because the answer got lost is kept once.
@@ -390,8 +456,7 @@ class Handler(SimpleHTTPRequestHandler):
             if path == '/api/messages':
                 # Asked on this machine itself: from its own address, under its own name, and passed on by nobody. Anything else needs the token.
                 name = re.sub(r':[0-9]+$', '', self.headers.get('Host', ''))
-                passed_on = any(header.lower().startswith(('x-forwarded', 'x-real-ip', 'forwarded', 'via', 'tailscale-', 'cf-')) for header in self.headers)
-                here = self.client_address[0] == '127.0.0.1' and name in ('localhost', '127.0.0.1') and not passed_on
+                here = self.client_address[0] == '127.0.0.1' and name in ('localhost', '127.0.0.1') and not self.passed_on()
                 token = settings.get('CREATOR_TOKEN', '').strip()
                 known = len(token) >= TOKEN_CHARS and hmac.compare_digest(token.encode(), self.headers.get('X-Creator-Token', '').encode())
                 if not here and not known and not (me and me[2]):
@@ -406,7 +471,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if int(length) > MESSAGE_BYTES:
                     raise ApiError(413, 'too_large', 'That message is too long.')
                 try:
-                    body = json.loads(self.rfile.read(int(length)))
+                    body = json.loads(self.body(int(length)))
                     if path == '/api/message':
                         facts = {fact: body['facts'][fact] for fact in MESSAGE_FACTS if fact in body['facts']}
                         good = bool(re.fullmatch('[a-z0-9]{8,40}', body['id'])) and body['kind'] in MESSAGE_KINDS and 0 < len(body['text'].strip()) <= MESSAGE_CHARS
@@ -455,7 +520,7 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ApiError(413, 'too_large', 'That record is too large.')
                 # The body comes from outside, so its shape is checked before anything is stored. The chosen verses may hold references only: no Bible text can end up in here.
                 try:
-                    copy = json.loads(self.rfile.read(int(length)))
+                    copy = json.loads(self.body(int(length)))
                     state, verses = copy['state'], copy['verses']
                     places = [*verses['added'], verses['last'] or {}]
                     good = type(copy['savedAt']) is int and 0 < copy['savedAt'] < 2**53 and state['v'] == 1 and isinstance(state['weeks'], dict) and isinstance(state['days'], dict)
@@ -612,6 +677,19 @@ class Handler(SimpleHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     request_queue_size = 128  # a first visit asks for some 30 files at once, and the usual 5 waiting places would drop some of them
+    places = threading.BoundedSemaphore(CONNECTIONS)
+
+    def process_request(self, request, client_address):
+        if self.places.acquire(blocking=False):
+            super().process_request(request, client_address)
+        else:
+            self.shutdown_request(request)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.places.release()
 
 
 if __name__ == '__main__':

@@ -1,8 +1,8 @@
-# Starts the apps when the Pi starts, and again if they ever stop. pi/setup.sh puts this in place and fills in USER and FOLDER.
+# Starts the apps when the Pi starts, and again if they ever stop. pi/setup.sh and pi/public.sh put this in place and fill in USER and FOLDER.
+# It does not wait for the network: the apps answer on this machine only, and Tailscale passes requests on once the Wi-Fi is there.
 [Unit]
 Description=Still Waters and Plot
-After=network-online.target
-Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 User=USER
@@ -10,9 +10,34 @@ WorkingDirectory=FOLDER
 ExecStart=/usr/bin/python3 -u FOLDER/server/app.py
 Restart=always
 RestartSec=5
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+# If someone ever did get into the server, this is all they could reach: it may write in its own folder and nowhere else, and never become root.
 NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=FOLDER/server
+InaccessiblePaths=-/home/USER/.ssh -/mnt -/media
 PrivateTmp=true
-ProtectSystem=full
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+MemoryMax=1G
+TasksMax=400
 
 [Install]
 WantedBy=multi-user.target

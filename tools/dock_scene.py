@@ -708,6 +708,21 @@ HATS = {
         '1..444444.3',
         '12222222233',
         )),
+    'hat_cowboy': ({'1': '#5d3a20', '2': '#96643a', '3': '#cf9a62', '4': '#2c1e18'}, 3, 0, (
+        '.....22.23....',
+        '....1222223...',
+        '....1222223...',
+        '1...444444...3',
+        '12222222222233',
+        '..11......22..',
+    )),
+    'hat_laurel': ({'1': '#3c6a2c', '2': '#6fa342', '3': '#bcdc6c', '4': '#f0c040'}, 5, 2, (
+        '...3..2.',
+        '..2321.3',
+        '.1214212',
+        '12......',
+        '1.......',
+    )),
 }
 
 # Coats: the plain coat's five tones, C back shade, c body, l lit front, a sleeve, A sleeve shade; then what is woven into them.
@@ -720,6 +735,8 @@ COATS = {
     'coat_rain': {'C': '#b87c14', 'c': '#eab020', 'l': '#ffe571', 'a': '#f9c936', 'A': '#c38618'},
     'coat_navy': {'C': '#18203f', 'c': '#27355f', 'l': '#5a6da3', 'a': '#34457a', 'A': '#1b2446'},
     'coat_many_colours': {'C': '#6d2a5c', 'c': '#c9433b', 'l': '#ffd867', 'a': '#c9433b', 'A': '#5a2a5a'},
+    'coat_parka': {'C': '#9a4519', 'c': '#dc772a', 'l': '#ffb866', 'a': '#ee9140', 'A': '#a8521f'},
+    'coat_camel': {'C': '#755433', 'c': '#a67e4e', 'l': '#d8b681', 'a': '#b98f5d', 'A': '#7f5d38'},
 }
 MANY = ('#d23c36', '#f2a62e', '#f4e7b8', '#2f9f8d', '#3b69c4', '#8a3f9c')
 
@@ -738,6 +755,10 @@ def weave(name, ch, x, y):
         return tone if not crossed else blend(tone, dark, 0.38 * crossed) if ch != 'l' or crossed == 1 else thread
     if name == 'coat_knit' and ch in 'ca' and (x % 3 == 0 or x % 3 == 1 and y % 3 == 0):
         return blend(tone, '#a08a62', 0.32)
+    if name == 'coat_parka' and ch in 'cal' and y % 4 == 1:  # quilted
+        return blend(tone, '#7a3210', 0.34)
+    if name == 'coat_camel' and (x * 3 + y * 5) % 7 in (0, 3):  # rough hair, in tufts
+        return blend(tone, '#4a321c' if (x + y) % 2 else '#f0d6a4', 0.34)
     if name == 'coat_many_colours':
         stripe = MANY[(y // 2 + (3 if ch in 'aA' else 0)) % 6] if ch != 'l' else MANY[(y // 2 + 1) % 6]
         return blend(stripe, '#2a1840' if ch in 'CA' else '#fff4d0', {'C': 0.45, 'A': 0.4, 'l': 0.25}.get(ch, 0))
@@ -750,11 +771,14 @@ AT_NECK = {
     'coat_knit': {(7, 8): '#b7a581', (8, 8): '#ded1ae', (9, 8): '#f1e7cb', (10, 8): '#fdf7e3'},
     'coat_vest': {(9, 9): '#dfe6ea', (10, 9): '#f4f7f8', (9, 8): '#dfe6ea'},
     'coat_rain': {(7, 8): '#c38618', (8, 8): '#eab020', (9, 8): '#f9c936', (6, 8): '#c38618', (5, 8): '#c38618', (4, 8): '#b87c14', (4, 9): '#b87c14', (3, 9): '#b87c14', (3, 10): '#b87c14', (5, 9): '#eab020', (6, 9): '#eab020'},
+    'coat_parka': {(6, 7): '#d9cdb4', (7, 7): '#f1e8d3', (5, 8): '#d9cdb4', (6, 8): '#f1e8d3', (7, 8): '#ffffff', (8, 8): '#f1e8d3', (9, 8): '#ffffff', (10, 8): '#fff6e2', (4, 9): '#9a4519', (5, 9): '#dc772a', (4, 10): '#9a4519', (10, 9): '#f1e8d3'},
     'coat_navy': {(6, 7): '#18203f', (6, 8): '#18203f', (7, 8): '#27355f', (8, 8): '#34457a', (9, 8): '#5a6da3', (7, 7): '#27355f'},
 }
 HEM = {  # rows 20 and 21: a longer coat lies over the top of his thighs
     'coat_rain': ('CCccccacccal', 'CCCCccccccA'),
     'coat_navy': ('CCccccccl', 'CCCCccc'),
+    'coat_parka': ('CCcccccl', 'CCCccc'),
+    'coat_camel': ('CCccccacccal', 'CCCccccccccl', 'C.CC.cc.c.c'),
     'coat_many_colours': ('CCccccacccal', 'CCCccccccccl', 'CCCCCCcccc'),
 }
 DOTS = {  # buttons, clasps and pockets on the front of the coat, below the arm and above it, in the waiting pose
@@ -762,6 +786,8 @@ DOTS = {  # buttons, clasps and pockets on the front of the coat, below the arm 
     'coat_rain': ('#5a4326', ((10, 10), (10, 12), (8, 18))),
     'coat_vest': ('#d9d18e', ((9, 10), (10, 10), (7, 18), (8, 18))),
     'coat_denim': ('#f0a04a', ((9, 11), (9, 18))),
+    'coat_parka': ('#5a2a12', ((10, 11), (10, 13), (9, 18))),
+    'coat_camel': ('#3d2413', tuple((x, 18) for x in range(4, 13))),
 }
 
 NECKS = {  # rows from column 0, row 8 of the waiting pose
@@ -787,10 +813,15 @@ NECKS = {  # rows from column 0, row 8 of the waiting pose
         '.4.......23',
         '.........44',
     )),
+    'neck_bowtie': ({'1': '#5b1f78', '2': '#a045c8', '3': '#e6a4ff'}, 8, (
+        '........2..3',
+        '........2213',
+        '........2..2',
+    )),
 }
-LEGWEAR = {'legs_waders': {'T': '#4c5229', 't': '#737c40', 'q': '#a8b167'}, 'legs_cord': {'T': '#7a4a22', 't': '#b0713a', 'q': '#dba563'}}
-BOOTWEAR = {'boots_red': ('#d22f2c', '#ff7a62', '#8d1a22'), 'boots_brown': ('#8a5228', '#c58a50', '#4d2c18')}  # leather, lit, sole
-RODWEAR = {'rod_bamboo': ('#c4893a', '#6b4518', 4), 'rod_red': ('#e0352f', '#ffd9b8', 9), 'rod_gold': ('#f4bf2c', '#fff6c4', 5)}  # shaft, ring, and how often a ring comes
+LEGWEAR = {'legs_jeans': {'T': '#22385f', 't': '#3f67a3', 'q': '#86abdf'}, 'legs_waders': {'T': '#4c5229', 't': '#737c40', 'q': '#a8b167'}, 'legs_cord': {'T': '#7a4a22', 't': '#b0713a', 'q': '#dba563'}}
+BOOTWEAR = {'boots_red': ('#d22f2c', '#ff7a62', '#8d1a22'), 'boots_brown': ('#8a5228', '#c58a50', '#4d2c18'), 'boots_sandals': ('#d79b70', '#eebb92', '#5f3b1e')}  # leather, lit, sole
+RODWEAR = {'rod_bamboo': ('#c4893a', '#6b4518', 4), 'rod_red': ('#e0352f', '#ffd9b8', 9), 'rod_gold': ('#f4bf2c', '#fff6c4', 5), 'rod_staff': ('#96713f', '#6a4c28', 7)}  # shaft, ring, and how often a ring comes
 
 wear = {}  # id -> {pose: {(column, row): (colour, lit)}}
 for pose, (hand, grip_angle, tip_angle, body) in ANGLER.items():
@@ -805,6 +836,9 @@ for pose, (hand, grip_angle, tip_angle, body) in ANGLER.items():
     layers['plain_rod'] = {at: ('rod', False) for at in rod}
     for name, (shaft, ring, every) in RODWEAR.items():
         layers[name] = {at: (ring if i % every == every - 1 else shaft, False) for i, at in enumerate(rod)}
+    tip_x, tip_y = rod[-1]  # a shepherd's staff ends in a crook
+    layers['rod_staff'] |= {(tip_x + x, tip_y + y): ('#b98f56', False) for x, y in ((0, -1), (0, -2), (-1, -3), (-2, -4), (-3, -4), (-4, -3), (-4, -2))}
+    layers['rod_staff'] |= {(x, y + 1): ('#6a4c28', False) for x, y in rod[: len(rod) * 2 // 3] if (x, y + 1) not in cells and (x, y + 1) not in rod}
 
     for name, (colours, left, top, rows) in HATS.items():
         layers[name] = {(left + x + hx, top + y + hy): (colours[ch], ch == '3') for y, row in enumerate(rows) for x, ch in enumerate(row) if ch != '.'}
@@ -814,7 +848,7 @@ for pose, (hand, grip_angle, tip_angle, body) in ANGLER.items():
     for name in COATS:
         coat = dict(part['coat'])
         for y, row in enumerate(HEM.get(name, ())):
-            coat |= {(3 + x, 20 + y): ch for x, ch in enumerate(row)}
+            coat |= {(3 + x, 20 + y): ch for x, ch in enumerate(row) if ch != '.'}
         layers[name] = {(x, y): (weave(name, ch, x - (nx if y < 18 else 0), y), ch == 'l') for (x, y), ch in coat.items()}
         layers[name] |= {(x + nx, y + ny): (colour, False) for (x, y), colour in AT_NECK.get(name, {}).items()}
         dot, places = DOTS.get(name, ('', ()))
@@ -842,6 +876,7 @@ for pose, (hand, grip_angle, tip_angle, body) in ANGLER.items():
         layers[name] = {at: (leather, False) for at in part['boots'] | dict.fromkeys(shaft)}
         layers[name] |= {(x, y): (sole, False) for x, y in part['boots'] if (x, y + 1) not in part['boots']}
         layers[name] |= {(x, y): (lit, True) for x, y in shaft if (x + 1, y) not in shaft or y == min(sy for sx, sy in shaft if (sx > 14) == (x > 14))}
+    layers['boots_sandals'] |= {(x, y): ('#7a4c26', False) for x, y in part['boots'] if (x + y) % 2 and (x, y + 1) in part['boots']}  # his feet, and the straps
     for name, layer in layers.items():
         wear.setdefault(name, {})[pose] = layer
 
@@ -977,6 +1012,40 @@ THUMB_HATS = {  # in the colours of HATS
         '....1111111111111111....',
     ),
 }
+THUMB_HATS |= {
+    'hat_cowboy': (
+        '........22...22.........',
+        '.......1222.2223........',
+        '......12222222223.......',
+        '......12222222223.......',
+        '......12221222223.......',
+        '......12222222233.......',
+        '......44444444444.......',
+        '......44444444444.......',
+        '.2....12222222223....3..',
+        '122..12222222222233.233.',
+        '1222222222222222222223..',
+        '.12222222222222222223...',
+        '...1111111111111111.....',
+    ),
+    'hat_laurel': (
+        '.....3...........3......',
+        '....32..........23......',
+        '....22.3.......3.22.....',
+        '..3..123.......321..3...',
+        '..32.12..........21.23..',
+        '...22.1.3.....3.1..22...',
+        '....2132.......2312.....',
+        '..3..122.......221..3...',
+        '..322.12..3.3..21.223...',
+        '...1221.12...21.1221....',
+        '.....1122.232.2211......',
+        '...33..1122.2211..33....',
+        '....222..14441..222.....',
+        '.......2221.1222........',
+        '.........4...4..........',
+    ),
+}
 THUMB_COAT = (  # a coat laid flat, sleeves out: the plain coat's letters, and n for the lining at the neck
     '........nnnnnn........',
     '.....CccnnnnnncccA....',
@@ -1013,8 +1082,17 @@ THUMB_MARKS = {  # buttons, pockets, collars: a colour, and where
     ),
     'coat_rain': (('#5a4326', ((9, 5), (11, 5), (9, 9), (11, 9), (9, 13), (11, 13))), ('#b87c14', ((5, 12), (6, 12), (7, 12), (14, 12), (15, 12), (16, 12)))),
     'coat_navy': (('#f3c23c', ((8, 6), (12, 6), (8, 9), (12, 9), (8, 12), (12, 12))), ('#5a6da3', ((6, 1), (7, 2), (8, 3), (15, 1), (14, 2), (13, 3), (6, 2), (15, 2), (7, 3), (14, 3)))),
+    'coat_parka': (
+        ('#ffffff', ((6, 0), (8, 0), (10, 0), (12, 0), (14, 0), (5, 1), (7, 1), (14, 1), (16, 1), (6, 2), (15, 2), (7, 3), (14, 3), (8, 4), (13, 4))),
+        ('#e6dac0', ((7, 0), (9, 0), (11, 0), (13, 0), (15, 0), (6, 1), (15, 1), (7, 2), (14, 2), (8, 3), (13, 3))),
+        ('#5a2a12', ((9, 7), (10, 7), (11, 7), (12, 7), (9, 11), (10, 11), (11, 11), (12, 11), (9, 15), (10, 15), (11, 15), (12, 15))),
+    ),
+    'coat_camel': (
+        ('#3d2413', tuple((x, 11) for x in range(4, 18)) + tuple((x, 12) for x in range(4, 18) if x % 4)),
+        ('#d9a34a', ((10, 11), (11, 11), (10, 12), (11, 12))),
+    ),
 }
-LININGS = {'coat_flannel_red': '#f4e6cf', 'coat_flannel_green': '#f4e6cf', 'coat_denim': '#c9b98f', 'coat_knit': '#cbbb94', 'coat_vest': '#dfe6ea', 'coat_rain': '#8a5c12', 'coat_navy': '#11172e', 'coat_many_colours': '#f4e7b8'}
+LININGS = {'coat_flannel_red': '#f4e6cf', 'coat_flannel_green': '#f4e6cf', 'coat_denim': '#c9b98f', 'coat_knit': '#cbbb94', 'coat_vest': '#dfe6ea', 'coat_rain': '#8a5c12', 'coat_navy': '#11172e', 'coat_many_colours': '#f4e7b8', 'coat_parka': '#f1e8d3', 'coat_camel': '#5b3e22'}
 THUMB_NECKS = {  # in the colours of NECKS
     'neck_bandana': (
         '.11..................22.',
@@ -1065,6 +1143,18 @@ THUMB_NECKS = {  # in the colours of NECKS
         '......4.4.4.............',
     ),
 }
+THUMB_NECKS['neck_bowtie'] = (
+    '..222..............223..',
+    '..22222..........22233..',
+    '..2222222......2222223..',
+    '..22322222.2221222322...',
+    '..222222221222122222223.',
+    '..122222211222112222222.',
+    '..122322221222122223222.',
+    '..1222221..111..1222222.',
+    '..12221..........122222.',
+    '..111..............1111.',
+)
 THUMB_LEGS = (
     '....TttttttttttT....',
     '....Tttttttttttq....',
@@ -1108,12 +1198,21 @@ for name in [name for name in wear if name[:5] != 'plain' and name != 'head' and
         cells = {(x + 2, y + 4): blend(LEGWEAR[name][ch], LEGWEAR[name]['T'], 0.6 if name == 'legs_cord' and ch == 't' and x % 2 else 0) for y, row in enumerate(THUMB_LEGS) for x, ch in enumerate(row) if ch != '.'}
         if name == 'legs_waders':  # the bib and its two straps
             cells |= {(x, y): LEGWEAR[name]['q' if x == 16 or y == 1 else 't'] for y in range(1, 5) for x in range(7, 17)} | {(x, y): LEGWEAR[name]['T'] for x, y in ((7, 0), (8, 0), (15, 0), (16, 0), (11, 2), (12, 2), (11, 3), (12, 3))}
+        if name == 'legs_jeans':  # orange thread, a pocket on each side, a turned-up hem
+            cells |= {at: '#f0a04a' for at in ((8, 6), (9, 7), (15, 7), (16, 6), (12, 6), (12, 7), (12, 8))} | {(x, 17): '#a9c4ea' for x in (*range(6, 11), *range(13, 18))} | {(x, 18): '#86abdf' for x in (*range(6, 11), *range(13, 18))}
+    elif name == 'boots_sandals':  # a pair seen from above, straps and all
+        rows = ('..2222..', '.233332.', '23333332', '21133112', '13113113', '23311332', '21133112', '11333311', '.233332.', '.233332.', '.111111.', '.233332.', '.233332.', '.233332.', '.233332.', '..2222..')
+        cells = {(x + dx, y + 4): {'1': '#6b3f1e', '2': '#9a6a3a', '3': '#dcae74'}[ch] for dx in (3, 13) for y, row in enumerate(rows) for x, ch in enumerate(row) if ch != '.'}
     elif kind == 'boots':
         leather, lit, sole = BOOTWEAR[name]
         short = 3 if name == 'boots_brown' else 0
         cells = {(x, y + 7): (leather, lit, sole, blend(leather, '#1a1420', 0.35))[int(ch) - 1] for y, row in enumerate(THUMB_BOOTS) for x, ch in enumerate(row) if ch != '.' and y >= short}
         if short:  # laces
             cells |= {(x, y): '#f0dcb0' for x in (6, 15) for y in (11, 13)}
+    elif name == 'rod_staff':
+        line = thin([(4, 23), (13, 8)])
+        cells = {at: '#96713f' for at in line} | {(x + 1, y): '#6a4c28' for x, y in line} | {(x - 1, y): '#c79d62' for x, y in line[::2]}
+        cells |= {(x, y): '#c79d62' if y < 3 else '#96713f' for x, y in ((14, 7), (15, 6), (15, 5), (16, 5), (16, 4), (16, 3), (15, 2), (14, 1), (13, 1), (12, 1), (11, 1), (10, 2), (9, 3), (9, 4), (9, 5), (10, 6))} | {(x, y): '#6a4c28' for x, y in ((17, 4), (17, 3), (16, 2), (15, 3), (14, 2), (13, 2), (12, 2), (11, 2), (10, 3), (10, 4), (10, 5), (16, 6), (15, 7))}
     elif kind == 'rod':
         shaft, ring, every = RODWEAR[name]
         line = thin([(3, 21), (12, 10), (21, 2)])

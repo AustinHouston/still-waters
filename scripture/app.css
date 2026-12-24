@@ -717,6 +717,13 @@ button.month:active { background: var(--panel); }
 .wall.cabin { min-height: 504px; background-color: #282031; } /* in a short window the wall scrolls rather than losing the room for plaques */
 .room { position: absolute; left: 0; top: 0; }
 .cabin .hang { position: absolute; }
+.along { position: absolute; inset: 0; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; } /* the room is wider than the screen */
+.along::-webkit-scrollbar { display: none; }
+.pan { position: absolute; z-index: 4; bottom: 20px; width: 48px; height: 48px; display: grid; place-items: center; background: var(--ground); }
+.pan.left { left: 16px; }
+.pan.right { right: 16px; }
+.wplus ~ .pan.right { right: 88px; }
+.pan[hidden], .moving .pan { display: none; }
 .trophy .board { position: absolute; }
 .wallbox { position: absolute; inset: env(safe-area-inset-top) 0 0 0; }
 .wfix { position: absolute; left: 0; top: 0; pointer-events: none; }

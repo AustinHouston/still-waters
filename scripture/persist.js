@@ -64,7 +64,7 @@
     && maybe(state.tied, (x) => allOf(x, areIds))
     && maybe(state.sort, isId)
     && maybe(state.steps, (x) => isObject(x) && Object.keys(x).every(isId) && allOf(x, (r) => isObject(r) && DATE.test(r.day) && ['base', 'at', 'next'].every((k) => [0, 1, 2, 3].includes(r[k]))))
-    && maybe(state.awards, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.wear, (x) => allOf(x, isId)) && maybe(state.room, (x) => allOf(x, isId)) && maybe(state.theme, isId) && maybe(state.sky, isId)
+    && maybe(state.awards, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.wear, (x) => allOf(x, isId)) && maybe(state.room, (x) => allOf(x, isId)) && maybe(state.place, isId) && maybe(state.byHeart, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.awardCount, Number.isInteger) && maybe(state.theme, isId) && maybe(state.sky, isId)
     && ['weeks', 'days'].every((part) => Object.keys(state[part]).every((date) => DATE.test(date)))
     && Object.values(state.weeks).every(areIds) && Object.values(state.days).every((d) => isObject(d) && areIds(d.got) && (d.goal === undefined || areIds(d.goal)))
     && Object.keys(state.fish || {}).every(isId) && Object.values(state.fish || {}).every(isId) && (state.wall || []).every((m) => isObject(m) && isId(m.id));

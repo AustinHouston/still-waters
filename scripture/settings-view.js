@@ -90,7 +90,7 @@
     return sending;
   }
   const whyKept = () => (!served() ? 'This page has no server to send it. Copy it to pass it on.'
-    : { busy: 'The server has taken many messages this hour. It goes out later.', full: 'The inbox is full. It goes out once there is room.', offline: 'The server did not answer. It goes out by itself later.' }[refused] || 'The server did not take it. It is tried again later.');
+    : { busy: 'The server has taken many messages this hour. It goes out later.', full: 'The inbox is full. It goes out once there is room.', offline: 'The server did not answer. It goes out by itself later.', signin: 'Sign in, and it goes out by itself.' }[refused] || 'The server did not take it. It is tried again later.');
 
   // ---------- what goes with a bug ----------
   // A fault's own words can quote what the script was reading, which may be a verse or his record, so everything in quotes is left out, and references.

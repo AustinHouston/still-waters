@@ -6,6 +6,7 @@ Writes into scripture/cabin/:
   ceiling.png    the roof, its rafters and the shadow it drops on the wall; hangs from the top of the screen
   wall.png       log wall, repeats upward for ever; the zone that stretches with the screen
   room-0..3.png  the hearth scene with a stretch of wall over it, once for each breath of the firelight; stands on the bottom of the screen
+  far-*.png      the rest of the room, to the right of all that: a window, a bookcase, a workbench with its own lamp, a bunk (room, wall, ceiling)
   fire.png       four frames of flame side by side
   item-*.png     the things he can win for the room, one picture each (frames side by side), and thumbs.png with all of them alone
   cabin.json and cabin-data.js  where everything goes
@@ -24,6 +25,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 W = 240  # art pixels: the app is at most 480 CSS px wide, at 2 CSS px each
+WIDE = 468  # the whole room, which scrolls sideways: the hearth's end is the first W columns, the far end is the rest
 SAFE = (26, 214)  # the columns a 375-wide phone shows; a 320-wide one shows 40 to 200, and nothing that matters stands outside those
 LOGS = (20, 18, 19, 21, 18, 20, 19, 18)  # heights of the logs in one repeat of the wall
 TILE = sum(LOGS)
@@ -38,6 +40,8 @@ FIRE_X = 137
 MOUTH = (22, 34)  # half the width of the fireplace opening, and its height
 WINDOW = (50, FLOOR - 76, 32, 42)  # the glass: x, y, width, height
 VANISH = (FIRE_X, FLOOR - 74)  # floorboards run to this point
+LAMP_AT = (389, FLOOR - 40)  # the far end's own light, on the workbench
+FAR_FOOT, FAR_FROM = FLOOR - 58, 288  # its furniture is low: from this column on, plaques may hang down to this row
 
 # ---------- colour ----------
 
@@ -87,7 +91,7 @@ def block(layer, x0, y0, x1, y1, material, form=0):
 
 def shape(layer, points, material, form=0):
     """Fill a polygon."""
-    mask = Image.new('1', (W, H))
+    mask = Image.new('1', (WIDE, H))
     ImageDraw.Draw(mask).polygon([(round(x), round(y)) for x, y in points], fill=1)
     x0, y0, x1, y1 = mask.getbbox()
     for y in range(y0, y1):
@@ -134,7 +138,7 @@ def stand(layer, toward, rim=1.6, name=None):
     covers.setdefault(name, set()).update(layer)
     for (x, y), (material, form) in layer.items():
         edge = (x + toward, y) not in layer or (x + toward, y - 1) not in layer
-        if 0 <= x < W and 0 <= y < H:
+        if 0 <= x < WIDE and 0 <= y < H:
             room[x, y] = (material, form + (rim if edge else 0))
             cast.pop((x, y), None)
 
@@ -367,20 +371,204 @@ def light(x, y, reach, rough=1):
     if reach:
         down = y - FLOOR + 6
         level += (4.6 if down > 0 else 4) * max(0, 1 - math.hypot((x - FIRE_X) / 116, down / (70 if down > 0 else 158)) / reach) ** 1.4
+    if x >= W and reach:
+        level += 3.3 * max(0, 1 - math.hypot((x - LAMP_AT[0]) / 104, (y - LAMP_AT[1]) / (62 if y > LAMP_AT[1] else 92))) ** 1.3
     return level + waver[x, y % TILE] * rough
 
 
-def paint(cells, tall, reach):
-    """Colour a layer by the fire."""
-    picture = Image.new('RGBA', (W, tall))
+def paint(cells, tall, reach, left=0, right=W):
+    """Colour a layer by the fire, from one column up to another."""
+    picture = Image.new('RGBA', (right - left, tall))
     for (x, y), (material, form) in cells.items():
-        if material != 'glass' and 0 <= x < W and 0 <= y < tall:
-            picture.putpixel((x, y), shade(material, light(x, y, reach, material in ('log', 'roof', 'floor')) + form - cast.get((x, y), 0) * bool(reach)))
+        if material != 'glass' and left <= x < right and 0 <= y < tall:
+            picture.putpixel((x - left, y), shade(material, light(x, y, reach, material in ('log', 'roof', 'floor')) + form - cast.get((x, y), 0) * bool(reach)))
     return picture
 
 
+# ---------- the far end of the room ----------
+
+# The same logs, the same boards, painted on from column W. What stands here is low, so that the wall over it is free.
+rng = random.Random(23)
+top = 0
+for height in LOGS:
+    x = W
+    while x < WIDE:
+        run = rng.randint(18, 52)
+        a, b = 4 + rng.randint(0, 1), height - 7 + rng.randint(-1, 1)
+        for column in range(x, min(x + run, WIDE)):
+            for d in range(height):
+                wall[column, top + d] = ('log', -1.5 if d == 0 else -0.5 if d < a else 0 if d < b else 0.5 if d < height - 2 else 0 if d < height - 1 else -0.5)
+        x += run
+    for _ in range(3):
+        x, y, length = rng.randint(W + 2, WIDE - 40), top + rng.randint(5, height - 5), rng.randint(8, 34)
+        line(wall, ((x, y), (x + length, y)), 'log', -0.5)
+    for d in range(height):  # the corner post, where the room ends
+        for x in range(WIDE - 6, WIDE):
+            wall[x, top + d] = ('log', -2.5 if x == WIDE - 6 else 0.5 if x == WIDE - 5 else 0 if x < WIDE - 2 else -1)
+    top += height
+for y in range(0, TILE, 2):
+    x = W
+    while x < WIDE:
+        run, amount = rng.randint(5, 24), rng.uniform(-0.15, 0.15)
+        for column in range(x, x + run):
+            waver[column, y] = waver[column, y + 1] = amount
+        x += run
+room |= {(x, y): wall[x, y % TILE] for y in range(H) for x in range(W, WIDE)}
+block(room, W, FLOOR - 4, WIDE - 1, FLOOR - 1, 'wood', -0.5)
+block(room, W, FLOOR - 4, WIDE - 1, FLOOR - 4, 'wood', 0.5)
+for y in range(FLOOR, H):
+    depth = (y - VANISH[1]) / (FLOOR - VANISH[1])
+    for x in range(W, WIDE):
+        across = (min(VANISH[0] + (x - VANISH[0]) / depth, W) if VANISH[0] + (x - VANISH[0]) / depth < W else x - (W - VANISH[0]) * (depth - 1))  # past the hearth's end the boards lie side by side
+        board = int((across - VANISH[0]) / 13 + 40)
+        near = (across - VANISH[0]) % 13
+        room[x, y] = ('floor', -1 if near < 1 or abs((y - FLOOR) - ends[board]) < 0.5 else tones[board] if y - FLOOR < ends[board] else tones[board + 1])
+block(room, W, FLOOR, WIDE - 1, FLOOR, 'floor', -1.5)
+for _ in range(22):  # the lamp in the polish of the boards
+    y = FLOOR + 10 + int(rng.random() ** 1.4 * 36)
+    x = round(LAMP_AT[0] - 6 + rng.gauss(0, 10 + (y - FLOOR) * 0.4))
+    line(room, ((x, y), (x + rng.randint(2, 6), y)), 'floor', 1.5)
+
+# A second window, the first one's sister, a little smaller.
+vx, vy, vw, vh = WINDOW2 = (247, FLOOR - 73, 30, 37)
+block(room, vx - 3, vy - 3, vx + vw + 2, vy + vh + 2, 'wood', 0.5)
+block(room, vx - 3, vy - 4, vx + vw + 2, vy - 4, 'wood', 1)
+block(room, vx - 3, vy - 3, vx - 3, vy + vh, 'wood', 1.5)
+block(room, vx - 1, vy - 1, vx + vw, vy + vh, 'wood', -1)
+block(room, vx, vy, vx + vw - 1, vy + vh - 1, 'glass')
+block(room, vx + vw // 2 - 1, vy, vx + vw // 2, vy + vh - 1, 'wood', 0)
+block(room, vx, vy + 17, vx + vw - 1, vy + 18, 'wood', 0)
+block(room, vx - 5, vy + vh + 1, vx + vw + 4, vy + vh + 1, 'wood', 1.5)
+block(room, vx - 5, vy + vh + 2, vx + vw + 4, vy + vh + 3, 'wood', 0)
+block(room, vx - 4, vy + vh + 4, vx + vw + 3, vy + vh + 5, 'log', -1.5)
+
+# A low bookcase, two boards of books.
+bx, bw, bt = 290, 40, FLOOR - 34
+shadow([(bx - 6, FLOOR + 1), (bx + bw, FLOOR + 1), (bx + bw - 1, FLOOR + 7), (bx - 9, FLOOR + 9)], 1.5)
+case = {}
+block(case, bx, bt + 2, bx + bw - 1, FLOOR + 4, 'wood', 0)
+block(case, bx + 3, bt + 5, bx + bw - 4, FLOOR + 1, 'soot', 0.5)
+block(case, bx - 1, bt, bx + bw, bt + 1, 'wood', 1)
+block(case, bx + 1, bt + 19, bx + bw - 2, bt + 20, 'wood', 0.5)
+block(case, bx, FLOOR + 1, bx + bw - 1, FLOOR + 4, 'wood', -0.5)
+for foot, tallest in ((bt + 18, 12), (FLOOR, 13)):
+    x = bx + 4
+    while x < bx + bw - 6:
+        if rng.random() < 0.12 and x > bx + 10:  # one leans where another was taken out
+            line(case, ((x + 3, foot), (x, foot - tallest + 3)), 'red', 0.5)
+            line(case, ((x + 4, foot), (x + 1, foot - tallest + 3)), 'red', -0.5)
+            x += 6
+            continue
+        thick, high, material = rng.choice((2, 2, 3, 3, 4)), tallest - rng.randint(0, 4), rng.choice(('red', 'blue', 'cloth', 'wool', 'leaf', 'fur'))
+        block(case, x, foot - high + 1, min(x + thick - 1, bx + bw - 5), foot, material, 0 if material != 'wool' else -0.5)
+        block(case, x, foot - high + 1, x, foot, material, -1)
+        if thick > 2:
+            block(case, x + 1, foot - high + 3, min(x + thick - 1, bx + bw - 5), foot - high + 3, 'brass', 0)
+        x += thick
+stand(case, 1, 0.8, 'case')
+
+# Two rods and a net leaning between the bookcase and the bench.
+for foot, head in ((334, 336), (338, 339)):
+    line(room, ((foot, FLOOR + 3), ((foot + head) / 2, FLOOR - 26), (head, FLOOR - 55)), 'wood', 1)
+    block(room, foot - 1, FLOOR - 9, foot + 1, FLOOR + 3, 'wood', 0.5)
+    block(room, foot, FLOOR - 12, foot + 2, FLOOR - 10, 'brass', 0.5)
+
+# The workbench: a thick top on square legs, a drawer, a tackle box and a bucket under it.
+tx, tw, tt = 345, 56, FLOOR - 27
+shadow([(tx - 8, FLOOR + 6), (tx + tw - 4, FLOOR + 6), (tx + tw + 6, FLOOR + 16), (tx - 16, FLOOR + 17)], 1.5)
+bench = {}
+block(bench, tx + 3, tt + 4, tx + tw - 4, tt + 10, 'wood', -0.5)
+block(bench, tx + 17, tt + 5, tx + 36, tt + 9, 'wood', 0)
+block(bench, tx + 25, tt + 7, tx + 28, tt + 7, 'brass', 1.5)
+for x in (tx + 3, tx + tw - 8):
+    block(bench, x, tt + 4, x + 4, FLOOR + 9, 'wood', 0)
+    block(bench, x, tt + 4, x, FLOOR + 9, 'wood', -1)
+block(bench, tx + 3, FLOOR - 1, tx + tw - 4, FLOOR + 1, 'wood', 0)
+block(bench, tx, tt, tx + tw - 1, tt + 3, 'wood', 0.5)
+block(bench, tx, tt, tx + tw - 1, tt, 'wood', 1.5)
+stand(bench, 1, 0.8, 'bench')
+under = {}
+block(under, tx + 11, FLOOR - 9, tx + 26, FLOOR - 2, 'red', 0)
+block(under, tx + 11, FLOOR - 9, tx + 26, FLOOR - 8, 'red', 1)
+block(under, tx + 17, FLOOR - 11, tx + 20, FLOOR - 11, 'brass', 0.5)
+block(under, tx + 18, FLOOR - 7, tx + 19, FLOOR - 6, 'brass', 1.5)
+shape(under, [(tx + 32, FLOOR - 11), (tx + 44, FLOOR - 11), (tx + 42, FLOOR - 2), (tx + 34, FLOOR - 2)], 'grey', -0.5)
+block(under, tx + 32, FLOOR - 11, tx + 44, FLOOR - 11, 'grey', 1)
+stand(under, 1, 0.5, 'bench')
+# On it, always: the lamp, and a spool of line.
+lx, ly = LAMP_AT[0], tt - 1
+lamp = {}
+block(lamp, lx - 4, ly - 1, lx + 4, ly, 'brass', 0)
+block(lamp, lx - 2, ly - 4, lx + 2, ly - 2, 'brass', 1)
+block(lamp, lx - 3, ly - 14, lx + 3, ly - 5, 'amber')
+block(lamp, lx - 1, ly - 12, lx + 1, ly - 6, 'white')
+block(lamp, lx - 2, ly - 16, lx + 2, ly - 15, 'brass', 0.5)
+line(lamp, ((lx - 4, ly - 14), (lx - 4, ly - 6)), 'crystal', 1)
+line(lamp, ((lx + 4, ly - 14), (lx + 4, ly - 6)), 'crystal', 1)
+stand(lamp, 1, 0)
+spool = {}
+block(spool, tx + 3, ly - 4, tx + 7, ly, 'leaf', 0.5)
+block(spool, tx + 2, ly - 5, tx + 8, ly - 5, 'wood', 1)
+block(spool, tx + 2, ly, tx + 8, ly, 'wood', 0)
+stand(spool, 1, 0.5)
+
+# The bunk, along the wall to the corner: a plain frame, a mattress, a wool blanket, a pillow at the far end.
+ux, ue, uf = 408, WIDE - 8, FLOOR + 9  # its first and last column, and the floor under it
+shadow([(ux - 4, uf - 4), (ue, uf - 4), (ue + 2, uf + 6), (ux + 6, uf + 6)], 1.5)
+bunk = {}
+for x in (ux, ue - 4):
+    block(bunk, x, uf - (28 if x == ux else 38), x + 4, uf, 'wood', 0)
+    block(bunk, x + 4, uf - (28 if x == ux else 38), x + 4, uf, 'wood', -1)
+    block(bunk, x - 1, uf - (29 if x == ux else 39), x + 5, uf - (28 if x == ux else 38), 'wood', 1)
+block(bunk, ux + 5, uf - 14, ue - 5, uf - 8, 'wood', 0)
+block(bunk, ux + 5, uf - 14, ue - 5, uf - 14, 'wood', 1)
+block(bunk, ux + 5, uf - 7, ue - 5, uf - 3, 'soot', 0)
+block(bunk, ux + 5, uf - 22, ue - 5, uf - 15, 'wool', -0.5)
+stand(bunk, -1, 0.8, 'bunk')
+pillow = {}
+block(pillow, ue - 18, uf - 28, ue - 6, uf - 22, 'wool', 0.5)
+block(pillow, ue - 18, uf - 23, ue - 6, uf - 22, 'wool', -0.5)
+soften(pillow, 1)
+stand(pillow, -1, 0.5, 'bunk')
+
+
+def blanket(tones, fringe=False):
+    """Laid over the bunk and hanging down its side, in stripes across it."""
+    layer = {}
+    for x in range(ux + 6, ue - 20):
+        material, form = tones(x - ux - 6)
+        sag = round(math.sin(x / 5) * 0.8)
+        for y in range(uf - 24, uf - 9 + sag):
+            layer[x, y] = (material, form + (1 if y < uf - 21 else -0.5 if (x + y // 3) % 9 == 0 else 0))
+        if fringe and x % 2:
+            layer[x, uf - 9 + sag] = ('wool', 0)
+    block(layer, ue - 21, uf - 24, ue - 20, uf - 10, 'wool', 0.5)  # the sheet, turned back
+    return layer
+
+
+stand(blanket(lambda i: ('cloth', -0.5 if i % 11 else -1)), -1, 0.5)
+
+# In front of it all, nearest to us, an old trunk: a dark mass with a lit edge, as the near chair is at the other end.
+trunk = {}
+qx, qy, qw = 296, H - 45, 66
+shadow([(qx - 8, H - 12), (qx + qw + 4, H - 12), (qx + qw + 10, H - 2), (qx - 14, H - 2)], 1.5)
+shape(trunk, [(qx + 4, qy), (qx + qw - 1, qy), (qx + qw + 3, qy + 9), (qx, qy + 9)], 'wood', 0)
+block(trunk, qx, qy + 10, qx + qw + 3, H - 7, 'wood', -1)
+block(trunk, qx, qy + 9, qx + qw + 3, qy + 10, 'wood', 0.5)
+block(trunk, qx, qy + 18, qx + qw + 3, qy + 18, 'wood', -2)
+for x in (qx + 8, qx + qw - 9):  # its straps
+    block(trunk, x, qy + 10, x + 3, H - 7, 'fur', -1.5)
+    line(trunk, ((x + 3, qy), (x, qy + 9)), 'fur', -0.5)
+    line(trunk, ((x + 4, qy), (x + 1, qy + 9)), 'fur', -0.5)
+    block(trunk, x, qy + 20, x + 3, qy + 22, 'brass', 0.5)
+block(trunk, qx + qw // 2 - 2, qy + 14, qx + qw // 2 + 3, qy + 21, 'brass', -0.5)
+for x, y in ((qx, H - 10), (qx + qw, H - 10), (qx, qy + 10), (qx + qw, qy + 10)):
+    block(trunk, x, y, x + 3, y + 3, 'brass', -1)
+stand(trunk, 1, 1, 'trunk')
+
 OUT.mkdir(exist_ok=True)
 paint(wall, TILE, 0).save(OUT / 'wall.png', optimize=True)
+paint(wall, TILE, 0, W, WIDE).save(OUT / 'far-wall.png', optimize=True)
 
 # Beyond the window: two lines of hills and a thread of lake, all of them only a dark film over the sky the app puts behind.
 rng = random.Random(8)
@@ -390,10 +578,20 @@ for x in range(ww):
     pines = 32 - round(2.5 * math.sin(x / 5 + 1)) - (rng.choice((0, 1, 1, 2)) if x % 5 else rng.choice((2, 3, 5)))
     for y in range(wh):
         film[wx + x, wy + y] = (24, 26, 52, 205 if y >= pines and y < 36 else 120 if y >= 36 else 100 if y >= ridge else 34)
+for x in range(vw):
+    ridge = 21 - round(4 * math.sin(x / 8 + 2.4) + 2 * math.sin(x / 3.4))
+    pines = 28 - round(2 * math.sin(x / 6)) - (rng.choice((0, 1, 1, 2)) if x % 5 else rng.choice((2, 3, 5)))
+    for y in range(vh):
+        film[vx + x, vy + y] = (24, 26, 52, 205 if y >= pines and y < 31 else 120 if y >= 31 else 100 if y >= ridge else 34)
+picture = paint(room, H, 1, W, WIDE)
+for (x, y), colour in film.items():
+    if x >= W and room[x, y][0] == 'glass':
+        picture.putpixel((x - W, y), colour)
+picture.save(OUT / 'far-room.png', optimize=True)
 for i, reach in enumerate(BREATH):
     picture = paint(room, H, reach)
     for spot, colour in film.items():
-        if room[spot][0] == 'glass':
+        if spot[0] < W and room[spot][0] == 'glass':
             picture.putpixel(spot, colour)
     picture.save(OUT / f'room-{i}.png', optimize=True)
 
@@ -401,28 +599,29 @@ for i, reach in enumerate(BREATH):
 
 # Boards across, rafters coming toward us, and one long beam where the roof meets the wall. The fire barely reaches it.
 roof = {}
-block(roof, 0, 0, W - 1, CEILING - 1, 'roof', -1)
+block(roof, 0, 0, WIDE - 1, CEILING - 1, 'roof', -1)
 y, gap = CEILING - 9, 6
 while y > 0:
-    block(roof, 0, y, W - 1, y, 'roof', -1.75)
+    block(roof, 0, y, WIDE - 1, y, 'roof', -1.75)
     y, gap = y - gap, gap + 3
-for x in (20, 76, 132, 188, 244):
+for x in (20, 76, 132, 188, 244, 300, 356, 412, 468):
     # Each rafter shows its underside and the flank that faces the middle of the room; it widens as it comes toward us.
-    slant, inner = (x - 120) / 80, -1 if x > 120 else 1
+    slant, inner = min(1.55, (x - 120) / 80),  -1 if x > 120 else 1
     far = lambda side: (x + side * 1.9 + slant * CEILING * 0.9, 0)
     shape(roof, [(x - 5, CEILING), (x + 5, CEILING), far(5), far(-5)], 'roof', 0.5)
     shape(roof, [(x + inner * 2, CEILING), (x + inner * 5, CEILING), far(inner * 5), far(inner * 2)], 'roof', 1.5)
     line(roof, ((x + inner * 2, CEILING), far(inner * 2)), 'roof', 2)
     line(roof, ((x - inner * 6, CEILING), (far(-inner * 5)[0] - inner, 0)), 'roof', -2)
-block(roof, 0, CEILING - 9, W - 1, CEILING - 1, 'roof', 1)
-block(roof, 0, CEILING - 10, W - 1, CEILING - 10, 'roof', -2)
-block(roof, 0, CEILING - 3, W - 1, CEILING - 2, 'roof', 2)
-block(roof, 0, CEILING - 1, W - 1, CEILING - 1, 'roof', -1.5)
-picture = paint({spot: cell for spot, cell in roof.items() if spot[1] < CEILING}, CEILING + SHADOW, 0)
-for y in range(SHADOW):
-    for x in range(W):
-        picture.putpixel((x, CEILING + y), (22, 18, 32, max(0, 150 - 38 * int((y + waver[x, y] * 14) / 3.6)) if y < SHADOW - 1 else 0))
-picture.save(OUT / 'ceiling.png', optimize=True)
+block(roof, 0, CEILING - 9, WIDE - 1, CEILING - 1, 'roof', 1)
+block(roof, 0, CEILING - 10, WIDE - 1, CEILING - 10, 'roof', -2)
+block(roof, 0, CEILING - 3, WIDE - 1, CEILING - 2, 'roof', 2)
+block(roof, 0, CEILING - 1, WIDE - 1, CEILING - 1, 'roof', -1.5)
+for name, left, right in (('ceiling', 0, W), ('far-ceiling', W, WIDE)):
+    picture = paint({spot: cell for spot, cell in roof.items() if spot[1] < CEILING}, CEILING + SHADOW, 0, left, right)
+    for y in range(SHADOW):
+        for x in range(left, right):
+            picture.putpixel((x - left, CEILING + y), (22, 18, 32, max(0, 150 - 38 * int((y + waver[x, y] * 14) / 3.6)) if y < SHADOW - 1 else 0))
+    picture.save(OUT / f'{name}.png', optimize=True)
 
 # ---------- the flames ----------
 
@@ -448,7 +647,8 @@ fire.save(OUT / 'fire.png', optimize=True)
 
 # ---------- what he can win for the room ----------
 
-# Ten places, one thing in each at a time: rug, mantel_l, mantel_r, table, hearth, floor, wall, window, chair, ceiling. Small things are
+# One thing in each place at a time. By the fire: rug, mantel_l, mantel_r, table, hearth, floor, wall, window, chair, ceiling. At the far end:
+# sill, nook (by the second window), shelf (on the bookcase), bench, bunk, bedside. Small things are
 # written out pixel by pixel; the letters are materials and how far they turn to the light.
 KEY = {
     'D': ('wood', -1.5), 'd': ('wood', -0.5), 'w': ('wood', 0.5), 'W': ('wood', 1.5), 'b': ('brass', -1), 'y': ('brass', 0.5), 'Y': ('brass', 2),
@@ -702,6 +902,74 @@ CREEL = ('.....ddddddddd......', '...dd.........dd....', '..d.............d...',
 BAROMETER = ('....Y....', '...yYy...', '...wWd...', '...wCd...', '...wCd...', '...wrd...', '...wrd...', '...wrd...', '...wrd...', '..wWWwd..', '..wwwdd..', '.wWYYYwd.', 'wWYCCCYwd', 'wYCCkCCYd', 'wYCCkkCYd', 'wYCCCCCYd', 'wwYCCCYdd', '.wwYYYdd.', '..wwwdd..', '...wdd...', '...wWd...', '....y....')
 LANTERN = ('....Y....', '...y.y...', '..yYYyb..', '..bbbbb..', '.yYyyybb.', '.y+++++b.', '.y++*++b.', '.y++*++b.', '.y+***+b.', '.y++*++b.', '.y-----b.', '.yYyyybb.', '..bbbbb..')
 
+PIE = ('.....c...c......', '......c...c.....', '.....c...c......', '................', '...OOOOOOOOOO...', '..OGOOuOOuOOGO..', '.OOOuOOOOOOuOOO.', 'OGOOOOuOOuOOOOGO', 'gAAAAAAAAAAAAAAg', '.zaaaaaaaaaaaaz.', '..zzzzzzzzzzzz..')
+GLOBE = ('.......YY.......', '.....yyuuyy.....', '....yuLLUUUy....', '...yuLLLLUUuy...', '..yuULLLUUUUuy..', '..yUUULLUUUUUy..', '..yUUUULUULLUy..', '..yUUUUUULLLLy..', '..yuUUUUULLLuy..', '..yuUUUUULLUuy..', '...yuUUUUULuy...', '....yuuUUuuy....', '.....yyuuyy.....', '......byyb......', '.......yb.......', '.......yb.......', '.....yYyybb.....', '....wWWWWWWd....', '....dddddddD....')
+RADIO = ('.....................', '....WWWWWWWWWWWWW....', '..wwwwwwwwwwwwwwwww..', '.wwwwwwwwwwwwwwwwwwd.', '.wcCcCcCcCwww+++wwwd.', '.wCcCcCcCcww+***+wwd.', '.wcCcCcCcCww+*k*+wwd.', '.wCcCcCcCcww+**k+wwd.', '.wcCcCcCcCwww+++wwwd.', '.wCcCcCcCcwwwwwwwwwd.', '.wcCcCcCcCwYywwYywwd.', '.wCcCcCcCcwybwwybwwd.', '.wwwwwwwwwwwwwwwwwwd.', '.dddddddddddddddddDD.')
+GERANIUMS = ('......RR...........RR....', '..RR.RRRr..RR....RRRr.R..', '.RRRr.rrL.RRRr.L..rrLRRr.', '..rrLLlLL..rrLLlLLlL.rr..', '...lLjLlLLlLjLlLLjLlLl...', '..lLlLLLlLLlLLLlLLLlLLl..', '...llLlLlLlLlLlLlLlLll...', '.wwwwwwwwwwwwwwwwwwwwwwW.', '.wdwwwwwwdwwwwwwdwwwwwwd.', '.wwwwdwwwwwwwdwwwwwwdwwd.', '..ddddddddddddddddddddd..')
+VISE = ('........................', '...RR...................', '..RRROO.................', '...CCOO.................', '.yyyykkYY...........R...', '...Oc..yb..........yRy..', '..Oc...yb..........yRy..', '.......yb...UUU..LL.R...', '.......yb..UuuuU.LL.W...', '.......yb..UuuuU.yy.W...', '.....YYyyb..UUU..yy.W...', '....yyyybbb.www.wwwwwww.')
+DECOYS = ('.....LLLL.......................', '....LLjLLL..........GGG.........', '..++LkLLLl.........GGOGG........', '..-+LLLLl........zzGkGGg........', '.....CCC..........zGGGg.....G...', '......GGaaaaaaaa...gGGGGOGGGG...', '.....GGaaAAAAaaaAA.gGGOGGOGGg...', '....GGGaAAAAAaaaaA.GGOGGOGGGg...', '....gGGaaaaaaaazz..gGGGGGGGgg...', '.....gggzzzzzzzz....ggggggggg...', '..wwwwwwwwwwwwwwwwwwwwwwwwwwwww.')
+
+
+def rocking_chair(x, foot, s=1):
+    """A rocker of bent wood with a cushion, seen from its side."""
+    layer = {}
+    at = lambda i, up: (round(x + i * s), round(foot - up * s))
+    for i in range(round(-17 * s), round(18 * s)):  # the runner
+        rise = round((i / 17 / s) ** 2 * 5 * s)
+        layer[x + i, foot - rise], layer[x + i, foot - rise + 1] = ('wood', 1), ('wood', -0.5)
+    for side in (-1, 1):  # its legs
+        line(layer, (at(side * 9, 2), at(side * 8, 15)), 'wood', 0.5)
+        line(layer, [(i + 1, j) for i, j in (at(side * 9, 2), at(side * 8, 15))], 'wood', -0.5)
+    line(layer, (at(-9, 8), at(9, 8)), 'wood', -0.5)
+    for i in range(6):  # the back, its spindles, and the arm
+        line(layer, (at(6 + i, 18), at(10 + i, 41)), 'wood', 1.5 if i == 0 else 0.5 if i % 2 else -1.5)
+    shape(layer, [at(9, 40), at(16, 39), at(17, 44), at(10, 46)], 'wood', 1)
+    line(layer, (at(7, 26), at(12, 25)), 'wood', 0.5)
+    line(layer, (at(-9, 27), at(9, 26)), 'wood', 1.5)
+    line(layer, (at(-9, 26), at(9, 25)), 'wood', -0.5)
+    line(layer, (at(-7, 25), at(-7, 18)), 'wood', 0)
+    block(layer, *at(-11, 17), *at(10, 15), 'wool', 0)
+    shape(layer, [at(-8, 18), at(6, 18), at(5, 21), at(-7, 21)], 'red', 0.5)
+    return layer
+
+
+def telescope(x, foot, s):
+    """Brass, on three wooden legs, pointed at the sky."""
+    layer = {}
+    for tip, form in ((-11, 0.5), (11, 0), (2, -1)):
+        line(layer, ((x, foot - 28 * s), (x + tip * s, foot - (0 if tip != 2 else 3))), 'wood', form)
+        line(layer, ((x + 1, foot - 28 * s), (x + tip * s + 1, foot - (0 if tip != 2 else 3))), 'wood', form - 1)
+    line(layer, ((x - 5 * s, foot - 14 * s), (x + 5 * s, foot - 14 * s)), 'brass', 0)
+    shape(layer, [(x + side * 1.6 * s - i * 0.82 * s, foot - 31 * s - i * 0.57 * s - side * 2.4 * s) for i, side in ((-17, 1), (22, 1), (22, -1), (-17, -1))], 'brass', 0)
+    line(layer, ((x + 13 * s, foot - 23.5 * s), (x - 16 * s, foot - 43.5 * s)), 'brass', 2)
+    shape(layer, [(x - 14 * s, foot - 47 * s), (x - 21 * s, foot - 51 * s), (x - 24 * s, foot - 45 * s), (x - 18 * s, foot - 41 * s)], 'brass', 1)
+    line(layer, ((x - 21 * s, foot - 51 * s), (x - 24 * s, foot - 45 * s)), 'crystal', 1.5)
+    shape(layer, [(x + 13 * s, foot - 25 * s), (x + 17 * s, foot - 22 * s), (x + 16 * s, foot - 20 * s), (x + 11 * s, foot - 22 * s)], 'soot', 1)
+    block(layer, round(x - 2 * s), round(foot - 31 * s), round(x + 2 * s), round(foot - 27 * s), 'brass', -0.5)
+    return layer
+
+
+def sheepskin(cx, cy, rx, ry):
+    """A fleece on the floor, its edge all curls."""
+    layer = {}
+    chance = random.Random(5)
+    for y in range(round(cy - ry - 2), round(cy + ry + 3)):
+        for x in range(round(cx - rx - 2), round(cx + rx + 3)):
+            turn = math.atan2((y - cy) / ry, (x - cx) / rx)
+            if math.hypot((x - cx) / rx, (y - cy) / ry) < 0.86 - 0.13 * math.cos(turn * 4) + 0.05 * math.sin(turn * 11):  # four short legs, at the corners
+                layer[x, y] = ('wool', 1.5)
+    for (x, y) in [spot for spot in layer if chance.random() < 0.16]:  # locks: a small dark curve with light over it
+        for i, j, form in ((0, 0, 0.5), (1, 0, 0.5), (2, -1, 1), (0, -1, 2), (1, -1, 2)):
+            if (x + i, y + j) in layer:
+                layer[x + i, y + j] = ('wool', form)
+    for (x, y) in [spot for spot in layer if (spot[0], spot[1] + 1) not in layer]:
+        layer[x, y] = ('wool', -0.5)
+    return layer
+
+
+STRIPES = lambda i: (('red', 0.5), ('wool', 0.5), ('blue', 0.5), ('fur', 0.5), ('wool', 0.5), ('leaf', 0.5), ('red', 0.5))[i // 4 % 7]
+ROLLED = {(x, y): (STRIPES(x)[0], STRIPES(x)[1] + (1 if y < 4 else 0 if y < 12 else -1)) for x in range(28) for y in range(16) if not (x in (0, 27) and y in (0, 15))} | {(x, 16 + x % 2): ('wool', 0) for x in range(1, 27)}
+
 FOLDED = {}
 for row in range(4):
     for column in range(5):
@@ -744,6 +1012,16 @@ ITEMS = {
     'lantern_brass': ('ceiling', [{(x, y): ('roof', 1.5) for x in (104,) for y in range(0, CEILING - 24, 2)} | written(LANTERN, 100, CEILING - 24)], centred(LANTERN), {'lit': 4, 'glow': [(104, CEILING - 16, 22)]}),
     'wreath': ('ceiling', [{(104, y): ('red', 0.5) for y in range(CEILING - 26)} | wreath(104, CEILING - 17, 9)], wreath(12, 12, 11), {'lit': 3}),
     'lantern_stars': ('ceiling', [stars(((82, 20), (103, 29), (126, 17)), CEILING)], stars(((0, 5), (10, 14), (20, 0)), 20), {'lit': 3.5, 'glow': [(86, CEILING - 16, 10), (107, CEILING - 25, 10), (130, CEILING - 13, 10)]}),
+    'pie': ('table', [mug | written(PIE, top_x - 4, table_y - 11)], centred(PIE), {}),
+    'geraniums': ('sill', [written(GERANIUMS, vx + vw // 2 - 12, vy + vh - 10)], centred(GERANIUMS), {}),
+    'rocking_chair': ('nook', [rocking_chair(262, FLOOR + 15)], rocking_chair(40, 60, 0.66), {'shade': (262, FLOOR + 16, 17, 2)}),
+    'telescope': ('nook', [telescope(265, FLOOR + 13, 1)], telescope(40, 60, 0.6), {'shade': (266, FLOOR + 13, 12, 1.6)}),
+    'globe': ('shelf', [written(GLOBE, bx + bw // 2 - 8, bt - 19)], centred(GLOBE), {}),
+    'radio': ('shelf', [written(RADIO, bx + bw // 2 - 10, bt - 14)], centred(RADIO), {'glow': [(bx + bw // 2 + 4, bt - 8, 9)]}),
+    'fly_vise': ('bench', [written(VISE, tx + 11, tt - 12)], centred(VISE), {}),
+    'decoys': ('bench', [written(DECOYS, tx + 8, tt - 11)], centred(DECOYS), {}),
+    'blanket_stripe': ('bunk', [blanket(STRIPES, True)], ROLLED, {}),
+    'sheepskin': ('bedside', [sheepskin(424, FLOOR + 27, 26, 8)], sheepskin(16, 8, 14.6, 7), {}),
     'bare_table': ('table', [mug | book], {}, {}),  # what lies there until something is won
 }
 
@@ -787,6 +1065,7 @@ cabin = {'version': 2, 'w': W, 'h': H, 'safe': list(SAFE), 'tile': TILE, 'band':
 cabin |= {'fire': {'x': FIRE_X - FW // 2, 'y': FLOOR - 3 - FH, 'w': FW, 'h': FH, 'frames': 4}}
 cabin |= {'window': {'x': wx, 'y': wy, 'w': ww, 'h': wh}, 'ceiling': {'h': CEILING, 'shadow': SHADOW, 'least': 30}, 'hang_foot': H - BAND, 'dark': '#282031'}
 cabin |= {'items': placed, 'thumbs': thumbs}
+cabin |= {'wide': WIDE, 'window2': {'x': vx, 'y': vy, 'w': vw, 'h': vh}, 'lamp': [lx, ly - 9, 24], 'far': {'from': FAR_FROM, 'foot': FAR_FOOT}}
 cabin_json = '{\n' + ',\n'.join(f'  {json.dumps(key)}: {json.dumps(value)}' for key, value in cabin.items()) + '\n}'
 (OUT / 'cabin.json').write_text(cabin_json + '\n')
 (OUT / 'cabin-data.js').write_text(f'window.CABIN_DATA = {cabin_json};\n')

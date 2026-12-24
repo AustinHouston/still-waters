@@ -3,7 +3,7 @@
 // Awards.list    [{ id, group, name, text, level, prize, shown }] in the order they are shown; level 1 (the first days) to 5 (a year or more);
 //                shown: the prize may be seen before it is won. Every prize belongs to exactly one achievement.
 // Awards.groups  [{ id, name }]
-// Awards.prizes  { id: { kind: 'wear' | 'room', slot, name } }
+// Awards.prizes  { id: { kind: 'wear' | 'room' | 'place', slot, name } }
 // Awards.check(ctx)        -> { id: { have, need, done } }, how far each one is. Changes nothing.
 // Awards.settle(ctx, day)  -> the ids earned just now, written into ctx.state.awards as { id: day }. It does not save: the caller does, when
 //                             there are any. What is earned stays earned, whatever is unticked or taken out later.
@@ -13,6 +13,7 @@
 // Two bars, said in those words in every text. Caught: landed at least once. Learned: a keeper, practiced on five days.
 // A passage counts for every verse it covers, and a verse that is also in a passage counts once. Only the words of a passage come as one
 // piece, so for the rules about a word a passage counts once. Those read the text he learns the verse in; without its text it waits.
+// By heart: landed at the Memory step without a hint; state.byHeart has the first day of it for each verse.
 // A lure is one of his own groups (state.lures) and state.tied says which verses are on it.
 (function () {
   'use strict';
@@ -32,10 +33,15 @@
     map_lake: ['wall', 'Map of the lake'], snowshoes: ['wall', 'Snowshoes'], oars: ['wall', 'Crossed oars'], barometer: ['wall', 'Barometer'],
     curtains: ['window', 'Curtains'], stained_glass: ['window', 'Stained glass'], quilt: ['chair', 'Patchwork quilt'],
     lantern_brass: ['ceiling', 'Brass lantern'], wreath: ['ceiling', 'Wreath'], lantern_stars: ['ceiling', 'Star lantern'],
+    hat_cowboy: ['hat', 'Cowboy hat'], hat_laurel: ['hat', 'Laurel wreath'], coat_parka: ['coat', 'Parka'], coat_camel: ['coat', 'Camel hair coat'],
+    neck_bowtie: ['neck', 'Bow tie'], legs_jeans: ['legs', 'Blue jeans'], boots_sandals: ['boots', 'Sandals'], rod_staff: ['rod', 'Shepherd’s staff'],
+    pie: ['table', 'Blueberry pie'], globe: ['shelf', 'Globe'], radio: ['shelf', 'Old radio'], geraniums: ['sill', 'Geraniums'], fly_vise: ['bench', 'Fly-tying kit'], decoys: ['bench', 'Duck decoys'],
+    rocking_chair: ['nook', 'Rocking chair'], telescope: ['nook', 'Telescope'], blanket_stripe: ['bunk', 'Striped blanket'], sheepskin: ['bedside', 'Sheepskin'],
+    place_falls: ['place', 'Hidden falls'], place_ice: ['place', 'Frozen lake'], place_bayou: ['place', 'Cypress swamp'], place_pier: ['place', 'Ocean pier'], place_peaks: ['place', 'High lake'], place_galilee: ['place', 'Sea of Galilee'],
   };
   const WORN = ['hat', 'coat', 'neck', 'legs', 'boots', 'rod'];
   const prizes = {};
-  Object.keys(PRIZES).forEach((id) => { prizes[id] = { kind: WORN.includes(PRIZES[id][0]) ? 'wear' : 'room', slot: PRIZES[id][0], name: PRIZES[id][1] }; });
+  Object.keys(PRIZES).forEach((id) => { prizes[id] = { kind: WORN.includes(PRIZES[id][0]) ? 'wear' : PRIZES[id][0] === 'place' ? 'place' : 'room', slot: PRIZES[id][0], name: PRIZES[id][1] }; });
 
   // ---------- the books ----------
   const BOOKS = window.BOOKS || [];
@@ -49,6 +55,9 @@
   const KINDS = [from('GEN', 'DEU'), from('JOS', 'EST').concat('ACT'), WISE, from('ISA', 'MAL'), GOSPELS, from('ROM', 'JUD')]; // law, history, wisdom, prophets, Gospels, letters
   const JOSEPH = [37, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50].map((n) => 'GEN.' + n); // chapter 38 leaves him for Judah
   const SERMON = ['MAT.5', 'MAT.6', 'MAT.7'];
+  const ONE_CHAPTER = BOOKS.filter((b) => b.chapters === 1).map((b) => b.id); // Obadiah, Philemon, 2 John, 3 John and Jude
+  const BAPTIST = ['MAT.3', 'MRK.1', 'LUK.3', 'JHN.1'];                      // where John the Baptist preaches, once in each Gospel
+  const ASCENTS = Array.from({ length: 15 }, (_, i) => 'PSA.' + (120 + i)); // each is headed a song of ascents
 
   // ---------- the words ----------
   // Whole words only, in the forms a reader would call the same word: not "beloved" for love, nor "lightning" for light.
@@ -60,6 +69,11 @@
     water: /\bwater(?:s|ed)?\b/i,
     sheep: /\b(?:sheep|lambs?|shepherds?)\b/i,
     storm: /\b(?:winds?|rains?|storms?|stormy|windstorms?|whirlwinds?|tempests?)\b/i,
+    snow: /\b(?:snows?|snowy|ice|icy|frosts?|hoarfrost)\b/i,
+    star: /\bstars?\b/i,
+    bread: /\b(?:bread|loaf|loaves)\b/i,
+    flower: /\b(?:flowers?|lily|lilies|blossoms?)\b/i,
+    rest: /\brest(?:s|ed|eth|ing)?\b/i,
     fish: /\b(?:fish|fishes|fishers?|fisherm[ae]n|fishing|nets?)\b/i,
   };
   const FEW_WORDS = 5;
@@ -145,6 +159,12 @@
       return [f.learned.chapters[key].size, f.ctx.chapterCount(at[0], Number(at[1])) || 0];
     }).filter((p) => p[1] > 0));
   }
+  // One chapter from end to end, once its length is known; until then only how much of it there is could be said, so nothing is.
+  const allOfChapter = (book, chapter) => (f) => {
+    const held = f.learned.chapters[book + '.' + chapter];
+    const long = held && held.size > 1 ? f.ctx.chapterCount(book, chapter) || 0 : 0;
+    return long ? [held.size, long] : [0, 1];
+  };
   // The same for a book, once the length of every chapter in it is known.
   function wholeBook(f) {
     return nearest(BOOKS.filter((b) => f.learned.books[b.id]).map((b) => {
@@ -193,31 +213,42 @@
       return n > 0 && n <= FEW_WORDS;
     }));
   }
-  function species(f) {
+  function species(f, need) {
     const lake = (window.FISH || []).map((x) => x.id);
     const mine = new Set(f.caught.ids.map((id) => (f.state.fish || {})[id]));
-    return [lake.filter((id) => mine.has(id)).length, lake.length || 153];
+    return [lake.filter((id) => mine.has(id)).length, need || lake.length || 153];
   }
+  const byHeart = (need) => (f) => [Object.keys(f.state.byHeart || {}).filter((id) => f.state.byHeart[id] <= f.ctx.today()).length, need];
+  const versesOf = (key, ns) => (f) => [ns.filter((n) => f.learned.chapters[key] && f.learned.chapters[key].has(n)).length, ns.length];
 
   // ---------- the list ----------
   const groups = [{ id: 'verses', name: 'Verses' }, { id: 'words', name: 'Words' }, { id: 'books', name: 'Books' }, { id: 'deep', name: 'Going deep' }, { id: 'days', name: 'Days' }, { id: 'lake', name: 'The lake' }];
-  const SHOWN = ['hat_straw', 'coat_flannel_red', 'guitar', 'dog', 'coat_many_colours', 'stained_glass', 'lantern_stars']; // seen in advance, to have something to fish for
+  const SHOWN = ['hat_straw', 'coat_flannel_red', 'guitar', 'dog', 'coat_many_colours', 'stained_glass', 'lantern_stars', 'telescope', 'place_falls', 'place_peaks', 'place_galilee']; // seen in advance, to have something to fish for
   const RULES = [];
   const add = (group, level, id, prize, name, text, rule) => { RULES.push({ item: { id: id, group: group, name: name, text: text, level: level, prize: prize, shown: SHOWN.includes(prize) }, rule: rule }); };
 
   add('verses', 1, 'first-verse', 'hat_straw', 'My first verse', 'Catch one verse.', verses('caught', 1));
   add('verses', 1, 'first-learned', 'rod_bamboo', 'For keeps', 'Learn a verse. That takes five days of practice.', verses('learned', 1));
   add('verses', 2, 'caught-10', 'hat_bucket', 'A bucketful', 'Catch 10 verses.', verses('caught', 10));
+  add('verses', 2, 'learned-10', 'legs_jeans', 'Broken in', 'Learn 10 verses.', verses('learned', 10));
+  add('verses', 2, 'by-heart', 'neck_bowtie', 'Look, no notes', 'Land a verse at the Memory step without a hint.', byHeart(1));
   add('verses', 2, 'plan-ahead', 'chess', 'A few moves ahead', 'Have 3 verses waiting in next week.', weekAhead);
   add('verses', 2, 'small-fry', 'hat_beanie', 'Small fry', 'Learn a whole verse of five words or fewer.', smallFry);
   add('verses', 2, 'versions', 'neck_scarf_stripe', 'Three ways to say it', 'Catch a verse in each version: ESV, NLT and NASB.', versionsUsed);
   add('verses', 3, 'learned-25', 'coat_flannel_green', 'A good stringer', 'Learn 25 verses.', verses('learned', 25));
+  add('verses', 3, 'by-heart-20', 'fly_vise', 'Tied from memory', 'Land 20 verses at the Memory step without a hint.', byHeart(20));
+  add('verses', 4, 'learned-50', 'place_pier', 'Deep water', 'Learn 50 verses.', verses('learned', 50));
   add('verses', 5, 'learned-100', 'hat_gold', 'A hundred by heart', 'Learn 100 verses.', verses('learned', 100));
 
   add('words', 2, 'word-fish', 'rod_red', 'Fish story', 'Learn a verse with fish or a net in it.', word('fish', 1));
   add('words', 2, 'word-peace', 'teapot', 'Quiet water', 'Learn 3 verses with the word peace.', word('peace', 3));
+  add('words', 2, 'word-flower', 'geraniums', 'In full bloom', 'Learn a verse with a flower, a lily or a blossom.', word('flower', 1));
+  add('words', 2, 'word-bread', 'pie', 'Fresh from the oven', 'Learn 3 verses with bread or a loaf.', word('bread', 3));
+  add('words', 2, 'word-rest', 'rocking_chair', 'Put your feet up', 'Learn 3 verses with the word rest.', word('rest', 3));
   add('words', 3, 'word-sheep', 'coat_knit', 'Wool gathering', 'Learn 3 verses with a sheep, a lamb or a shepherd.', word('sheep', 3));
   add('words', 3, 'word-storm', 'hat_souwester', 'Heavy weather', 'Learn 3 verses with wind, rain or a storm.', word('storm', 3));
+  add('words', 3, 'word-snow', 'place_ice', 'Cold snap', 'Learn 2 verses with snow, ice or frost.', word('snow', 2));
+  add('words', 3, 'word-star', 'telescope', 'Looking up', 'Learn 3 verses with a star in them.', word('star', 3));
   add('words', 3, 'word-light', 'lamp_oil', 'A light to read by', 'Learn 5 verses with the word light.', word('light', 5));
   add('words', 3, 'word-water', 'legs_waders', 'Up to the knees', 'Learn 5 verses with the word water.', word('water', 5));
   add('words', 3, 'word-joy', 'guitar', 'Something to sing about', 'Learn 5 verses with joy or rejoice.', word('joy', 5));
@@ -226,32 +257,44 @@
   add('books', 1, 'old-new', 'boots_brown', 'Old and New', 'Catch a verse from each Testament.', (f) => { const b = Object.keys(f.caught.books); return [(b.some((x) => OLD.has(x)) ? 1 : 0) + (b.some((x) => !OLD.has(x)) ? 1 : 0), 2]; });
   add('books', 2, 'jonah', 'coat_rain', 'Man overboard', 'Learn a verse from Jonah.', books('learned', ['JON']));
   add('books', 2, 'ends', 'oars', 'Shore to shore', 'Learn a verse from Genesis and one from Revelation.', books('learned', ['GEN', 'REV']));
+  add('books', 2, 'peter', 'boots_sandals', 'A fisherman’s letters', 'Learn a verse from 1 Peter and one from 2 Peter.', books('learned', ['1PE', '2PE']));
   add('books', 2, 'gospels', 'rug_red', 'Every Gospel', 'Learn one verse from each: Matthew, Mark, Luke and John.', books('learned', GOSPELS));
   add('books', 3, 'wisdom', 'hat_flatcap', 'Old and wise', 'Learn one from each: Job, Psalms, Proverbs, Ecclesiastes and Song of Solomon.', books('learned', WISE));
   add('books', 3, 'kinds', 'coat_denim', 'One of each kind', 'Learn a verse from each: law, history, wisdom, prophets, Gospels and letters.', (f) => [KINDS.filter((k) => k.some((b) => f.learned.books[b])).length, KINDS.length]);
+  add('books', 3, 'books-10', 'globe', 'Well traveled', 'Learn verses from 10 books.', (f) => [Object.keys(f.learned.books).length, 10]);
+  add('books', 3, 'one-chapter', 'radio', 'Short and sweet', 'Learn a verse from each book of one chapter: Obadiah, Philemon, 2 John, 3 John and Jude.', books('learned', ONE_CHAPTER));
   add('books', 4, 'paul', 'ship_bottle', 'Every letter of Paul', 'Learn one verse from each of the 13, Romans to Philemon.', books('learned', PAUL));
   add('books', 4, 'twelve', 'quilt', 'The Twelve', 'Learn a verse from each short prophet, Hosea to Malachi.', books('learned', TWELVE));
   add('books', 4, 'books-25', 'map_lake', 'Charted waters', 'Learn verses from 25 books.', (f) => [Object.keys(f.learned.books).length, 25]);
+  add('books', 5, 'gospels-12', 'place_galilee', 'Called from the nets', 'Learn 12 verses from each Gospel: Matthew, Mark, Luke and John.', (f) => [GOSPELS.reduce((n, b) => n + Math.min(12, f.learned.books[b] || 0), 0), 48]);
   add('books', 5, 'books-66', 'stained_glass', 'All sixty-six', 'Learn a verse from every book of the Bible.', books('learned', ORDER));
 
   add('deep', 1, 'same-book', 'boots_red', 'A pair', 'Catch 2 verses in the same book.', (f) => [Math.max(0, ...Object.values(f.caught.books)), 2]);
   add('deep', 1, 'first-passage', 'creel', 'More than one on the line', 'Catch a passage of two verses or more.', (f) => once(f.caught.ids.some((id) => f.place[id].last > f.place[id].first)));
+  add('deep', 2, 'runner', 'hat_laurel', 'In the running', 'Learn 1 Corinthians 9:24 and 25, about the race.', versesOf('1CO.9', [24, 25]));
+  add('deep', 2, 'good-shepherd', 'sheepskin', 'One of the flock', 'Learn 3 verses from John 10, about the good shepherd.', (f) => [f.learned.chapters['JHN.10'] ? f.learned.chapters['JHN.10'].size : 0, 3]);
   add('deep', 3, 'chapter', 'rug_blue', 'One whole chapter', 'Learn every verse of a chapter, in one piece or in many.', wholeChapter);
   add('deep', 3, 'sermon', 'snowshoes', 'Up the mountain', 'Learn 10 verses of the Sermon on the Mount, Matthew 5 to 7.', (f) => [SERMON.reduce((n, k) => n + (f.learned.chapters[k] ? f.learned.chapters[k].size : 0), 0), 10]);
   add('deep', 3, 'psalms-10', 'gramophone', 'Songbook', 'Learn verses from 10 different Psalms.', (f) => [Object.keys(f.learned.chapters).filter((k) => k.indexOf('PSA.') === 0).length, 10]);
+  add('deep', 3, 'psalm-23', 'rod_staff', 'Rod and staff', 'Learn all of Psalm 23.', allOfChapter('PSA', 23));
+  add('deep', 3, 'baptist', 'coat_camel', 'Locusts for lunch', 'Learn a verse from each: Matthew 3, Mark 1, Luke 3 and John 1, where John the Baptist preaches.', chapters(BAPTIST));
+  add('deep', 4, 'ascents', 'place_peaks', 'The long climb', 'Learn verses from 8 of the 15 Songs of Ascents, Psalms 120 to 134.', (f) => [ASCENTS.filter((k) => f.learned.chapters[k]).length, 8]);
   add('deep', 4, 'book', 'rug_braided', 'Cover to cover', 'Learn every verse of one book. A short one is fine.', wholeBook);
   add('deep', 5, 'joseph', 'coat_many_colours', 'Joseph’s story', 'Learn a verse from each of its chapters: Genesis 37 and 39 to 50.', chapters(JOSEPH));
 
   add('days', 1, 'first-day', 'lantern_brass', 'Lantern lit', 'Land everything due in one day.', done(1));
   add('days', 1, 'streak-3', 'fern', 'Three in a row', 'Finish 3 days in a row.', streak(3));
   add('days', 2, 'streak-7', 'coat_flannel_red', 'Seven in a row', 'Finish 7 days in a row.', streak(7));
+  add('days', 2, 'days-14', 'place_falls', 'Off the beaten path', 'Land a verse on 14 different days.', (f) => [f.practiced.length, 14]);
   add('days', 2, 'christmas', 'wreath', 'Christmas at the lake', 'Land a verse on Christmas Day.', (f) => once(f.practiced.some((k) => k.slice(5) === '12-25')));
+  add('days', 2, 'new-year', 'coat_parka', 'Fresh start', 'Land a verse on New Year’s Day.', (f) => once(f.practiced.some((k) => k.slice(5) === '01-01')));
   add('days', 2, 'back', 'candles', 'Welcome back', 'Land a verse after a week or more away.', cameBack);
   add('days', 3, 'sundays', 'coat_navy', 'Sunday best', 'Finish 10 Sundays.', done(10, (k) => parse(k).getDay() === 0));
   add('days', 3, 'winter', 'hat_trapper', 'Ice fishing', 'Finish 20 days in December, January or February.', done(20, (k) => WINTER.includes(month(k))));
   add('days', 3, 'streak-30', 'cat', 'Part of the furniture', 'Finish 30 days in a row.', streak(30));
   add('days', 4, 'month', 'clock', 'Every square filled', 'Finish every day of one calendar month.', wholeMonth);
   add('days', 4, 'streak-100', 'dog', 'Faithful friend', 'Finish 100 days in a row.', streak(100));
+  add('days', 4, 'days-200', 'hat_cowboy', 'Long in the saddle', 'Land a verse on 200 different days.', (f) => [f.practiced.length, 200]);
   add('days', 4, 'seasons', 'barometer', 'All four seasons', 'Finish a day in winter, spring, summer and fall.', (f) => [new Set(f.met.map((k) => Math.floor(month(k) % 12 / 3))).size, 4]);
   add('days', 5, 'streak-365', 'lantern_stars', 'Once around the sun', 'Finish 365 days in a row.', streak(365));
 
@@ -260,9 +303,12 @@
   add('lake', 3, 'lures-6', 'coat_vest', 'A pocket for each', 'Learn a verse on each of 6 different lures.', (f) => [onLures(f, 'learned').filter((ids) => ids.length).length, 6]);
   add('lake', 2, 'rare', 'jar_fireflies', 'Something glinted', 'Catch a rare fish.', (f) => once(f.caught.ids.some((id) => f.ctx.tier(id) === 'rare')));
   add('lake', 2, 'wall-3', 'curtains', 'House proud', 'Hang 3 fish in the cabin.', (f) => [(f.state.wall || []).filter((m) => f.learned.ids.includes(m.id)).length, 3]);
+  add('lake', 3, 'wall-10', 'blanket_stripe', 'Standing room only', 'Hang 10 fish in the cabin.', (f) => [(f.state.wall || []).filter((m) => f.learned.ids.includes(m.id)).length, 10]);
+  add('lake', 3, 'species-40', 'place_bayou', 'What lives down there', 'Find 40 different fish.', (f) => species(f, 40));
+  add('lake', 3, 'special-5', 'decoys', 'The real thing', 'Catch 5 rare or legendary fish.', (f) => [f.caught.ids.filter((id) => ['rare', 'legend'].includes(f.ctx.tier(id))).length, 5]);
   add('lake', 3, 'grown', 'legs_cord', 'All grown up', 'Practice one verse on 30 days, until its fish is full size.', (f) => [f.learned.ids.reduce((n, id) => Math.max(n, f.counts[id]), 0), GROWN]);
   add('lake', 4, 'legend', 'hat_captain', 'The big one', 'Catch a legendary fish.', (f) => once(f.caught.ids.some((id) => f.ctx.tier(id) === 'legend')));
-  add('lake', 5, 'all-fish', 'rod_gold', 'A full net', 'Find every fish in the lake.', species);
+  add('lake', 5, 'all-fish', 'rod_gold', 'A full net', 'Find every fish in the lake.', (f) => species(f));
 
   // ---------- reading it ----------
   function measure(r, f) {

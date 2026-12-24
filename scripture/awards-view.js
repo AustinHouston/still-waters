@@ -1,15 +1,16 @@
 // awards-view.js — the Awards screen and the moment a prize is won: window.AwardsView. The rules are in awards.js, the look in awards.css.
 //
-// AwardsView.render(host, ctx)   draws the whole screen into host, which scrolls: all the achievements, and his two closets, Clothes and Cabin.
+// AwardsView.render(host, ctx)   draws the whole screen into host, which scrolls: all the achievements, his two closets, Clothes and Cabin, and the Places he can fish.
 //                                Call it again whenever something changed; it keeps the open tab, the scroll and the focus.
-// AwardsView.unlock(ids, ctx)    the tackle box opens over the app, once for each award id, or once for all when there are many. Resolves when
+// AwardsView.unlock(ids, ctx, more)  the tackle box opens over the app, once for each award id, or once for all when there are many, or when
+//                                they came with an update (more) and he did nothing just now to win them. Resolves when
 //                                he is done with it. What he puts on is saved by then.
 // AwardsView.dress(state)        puts his clothes and his furniture on the pictures: at the start, and after the save was replaced
 (function () {
   'use strict';
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const TABS = [['awards', 'Awards'], ['wear', 'Clothes'], ['room', 'Cabin']];
+  const TABS = [['awards', 'Awards'], ['wear', 'Clothes'], ['room', 'Cabin'], ['place', 'Places']];
   const NEXT_UP = 3;         // the awards that are nearest, shown before the groups
   const SEGMENTS = 12;       // the most pieces a progress bar is cut into
   const THUMB_PX = 2;        // screen px per art px for a prize by itself
@@ -20,8 +21,11 @@
     ceiling: ['Ceiling', 'for the ceiling', 'for the ceiling'], window: ['Window', 'for the window', 'for the window'], wall: ['Wall', 'for the wall', 'for the wall'], mantel_l: ['Mantel', 'for the mantel', 'for the mantel'],
     mantel_r: ['Mantel', 'for the mantel', 'for the mantel'], hearth: ['Hearth', 'by the fire', 'by the fire'], chair: ['Chair', 'for the chair', 'for the chair'], table: ['Table', 'for the table', 'for the table'],
     floor: ['Corner', 'for the corner', 'for the corner'], rug: ['Rug', 'rug', 'rugs'],
+    sill: ['Sill', 'for the sill', 'for the sill'], nook: ['By the window', 'by the window', 'by the window'], shelf: ['Bookcase', 'for the bookcase', 'for the bookcase'],
+    bench: ['Workbench', 'for the workbench', 'for the workbench'], bunk: ['Bunk', 'for the bunk', 'for the bunk'], bedside: ['Bedside', 'by the bunk', 'by the bunk'],
+    place: ['Where he fishes', 'place to fish', 'places to fish'],
   };
-  const TAKE = { wear: 'Wear it', rod: 'Use it', room: 'Put it up', rug: 'Roll it out', hearth: 'Let it in' }; // by slot, else by kind
+  const TAKE = { wear: 'Wear it', rod: 'Use it', room: 'Put it up', rug: 'Roll it out', hearth: 'Let it in', place: 'Fish there', nook: 'Set it down', bedside: 'Roll it out', table: 'Set it down', shelf: 'Set it down', bench: 'Set it down', bunk: 'Spread it out' }; // by slot, else by kind
   const FALLBACK_SKY = { dawn: ['#8e9bb9', '#ccc8d2'], day: ['#9dbfc4', '#c6dad2'], golden: ['#b79a78', '#e5c190'], dusk: ['#4d5477', '#b09099'], night: ['#1c2247', '#36426e'] };
 
   const A = window.Awards;
@@ -30,7 +34,8 @@
   A.list.forEach((a) => { byId[a.id] = a; byPrize[a.prize] = a; });
   let tab = 'awards';
   let shown = null;      // { host, ctx, root }: the screen as it stands
-  let breathing = 0;     // the timer of the cabin's fire
+  let breathing = 0;     // the timer of the cabin's fire, and of the water
+  let look = '';         // the part of the cabin that is shown: the slot last put something in
 
   const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const sp = (name, scale) => '<img class="px" data-sprite="' + name + '" data-scale="' + scale + '" alt="">';
@@ -42,13 +47,14 @@
 
   // ---------- the pictures of the prizes ----------
   function thumbOf(id) {
-    const from = A.prizes[id].kind === 'wear' ? window.SceneView : window.CabinView;
+    const from = A.prizes[id].kind === 'room' ? window.CabinView : window.SceneView;
     return from && from.thumb ? from.thumb(id) : null;
   }
   const picture = (id) => '<span class="aw-pic" data-thumb="' + id + '"></span>';
+  const view = (id) => '<span class="aw-pic" data-view="' + id + '"></span>'; // a place, the whole of it
   function fillThumbs(root) {
-    root.querySelectorAll('[data-thumb]').forEach((el) => {
-      const c = thumbOf(el.dataset.thumb);
+    root.querySelectorAll('[data-thumb], [data-view]').forEach((el) => {
+      const c = el.dataset.view ? window.SceneView && window.SceneView.view(el.dataset.view) : thumbOf(el.dataset.thumb);
       if (!c) return;
       c.style.width = c.width * THUMB_PX + 'px';
       c.style.height = c.height * THUMB_PX + 'px';
@@ -74,7 +80,7 @@
     if (window.PX) window.PX.hydrate(root);
     fillThumbs(root);
     drawStage();
-    if (tab === 'room' && !calm()) breathing = setInterval(() => { if (root.isConnected) drawStage(); else clearInterval(breathing); }, 165);
+    if ((tab === 'room' || tab === 'place') && !calm()) breathing = setInterval(() => { if (root.isConnected) drawStage(); else clearInterval(breathing); }, tab === 'room' ? 165 : 250);
     const el = held && find(held);
     if (el) el.focus({ preventScroll: true });
   }
@@ -106,25 +112,28 @@
       + (at.need > 1 ? '<span class="aw-far"><span class="aw-bar" aria-hidden="true">' + Array.from({ length: cut }, (_, i) => '<i' + (i < lit ? ' class="on"' : '') + '></i>').join('') + '</span><span>' + at.have + ' of ' + at.need + '</span></span>' : '') + '</span></li>';
   }
 
-  // ---------- his two closets ----------
+  // ---------- his closets, and the places ----------
+  const mapOf = (ctx) => (tab === 'place' ? { place: ctx.state.place } : ctx.state[tab] || {});
   // What is on or in the room now, by slot, only of what he owns.
   function inUse(ctx) {
     const mine = A.owned(ctx.state);
-    const map = ctx.state[tab] || {};
+    const map = mapOf(ctx);
     return Object.keys(map).filter((slot) => mine[map[slot]]).map((slot) => map[slot]);
   }
   function stageHTML(ctx) {
     const names = inUse(ctx).map((id) => A.prizes[id].name.toLowerCase()).join(', ');
+    if (tab === 'place') return '<div class="aw-stage aw-water frame" role="img" aria-label="The fisherman at the ' + (names || 'home lake') + '"><canvas></canvas></div>';
     if (tab === 'wear') return '<div class="aw-stage frame" role="img" aria-label="' + (names ? 'The fisherman with ' + names : 'The fisherman in his plain clothes') + '"><canvas></canvas></div>';
     return window.CabinView && window.CabinView.preview ? '<a class="aw-stage aw-room frame" data-aw="trophies" href="#trophies" aria-label="Go to the cabin' + (names ? ', with ' + names : '') + '"><canvas></canvas><span>Trophies' + sp('btn_next', 1) + '</span></a>'
       : '<a class="act frame lip aw-go" data-aw="trophies" href="#trophies">Go to the cabin</a>';
   }
   function closetHTML(ctx) {
     const mine = A.owned(ctx.state);
-    const map = ctx.state[tab] || {};
+    const map = mapOf(ctx);
     const heads = Array.from(new Set(Object.keys(PLACES).filter((slot) => A.list.some((a) => A.prizes[a.prize].slot === slot && A.prizes[a.prize].kind === tab)).map((slot) => PLACES[slot][0])));
     const ids = (head, yes) => Object.keys(A.prizes).filter((id) => PLACES[A.prizes[id].slot][0] === head && !!mine[id] === yes);
     const on = (id) => map[A.prizes[id].slot] === id;
+    if (tab === 'place') return placesHTML(mine, map.place);
     const own = heads.map((head) => {
       const list = ids(head, true);
       return list.length ? '<section class="aw-slot s' + Math.min(4, list.length) + '"><h2>' + head + '</h2><ul>' + list.map((id) => '<li><button class="aw-thing" data-aw="use:' + id + '" aria-pressed="' + on(id) + '"><span class="aw-tile">'
@@ -138,8 +147,22 @@
       + (more ? '<section class="aw-more"><h2>Still to win</h2><ul>' + more + '</ul></section>' : '');
   }
 
+  // The places, two in a row. Home is always one of them.
+  function placesHTML(mine, at) {
+    const all = Object.keys(A.prizes).filter((id) => A.prizes[id].kind === 'place');
+    const own = all.filter((id) => mine[id]);
+    const here = own.includes(at) ? at : 'home';
+    const more = all.filter((id) => !mine[id] && byPrize[id].shown);
+    const secret = all.length - own.length - more.length;
+    return '<ul class="aw-places aw-own">' + ['home'].concat(own).map((id) => '<li><button class="aw-thing" data-aw="use:' + id + '" aria-pressed="' + (id === here) + '"><span class="aw-tile">' + view(id) + (id === here ? '<em>' + sp('btn_check', 1) + '</em>' : '') + '</span>'
+      + (id === 'home' ? HOME : A.prizes[id].name) + '</button></li>').join('') + '</ul>'
+      + (own.length < all.length ? '<section class="aw-more"><h2>Still to win</h2><ul class="aw-places">' + more.map((id) => '<li><button class="aw-thing" data-aw="want:' + id + '" aria-label="' + A.prizes[id].name + ', not won yet. ' + byPrize[id].text + '"><span class="aw-tile">' + view(id) + '</span>' + A.prizes[id].name + '</button></li>').join('')
+        + (secret ? '<li class="aw-thing"><span class="aw-tile" aria-hidden="true"><i>???</i></span><span>' + secret + ' ' + PLACES.place[secret > 1 ? 2 : 1] + '</span></li>' : '') + '</ul></section>' : '');
+  }
+  const HOME = 'Home lake';
+
   // ---------- the big picture over a closet ----------
-  const LAKE = { x: 74, y: 52, sit: [88, 63], tip: [136, 64], float: [149, 102] }; // the corner of the painted lake that is shown, and in the same pixels: him, his rod's tip, the float
+  const LAKE = { x: 74, y: 52, sit: [88, 59], tip: [136, 64], float: [149, 102] }; // the corner of the painted lake that is shown, and in the same pixels: him, his rod's tip, the float
   function drawStage() {
     const c = shown && shown.root.querySelector('.aw-stage canvas');
     if (!c) return;
@@ -147,7 +170,7 @@
     if (tab === 'room') {
       const V = window.CabinView;
       const sky = (window.Themes && window.Themes.skies && window.Themes.skies[phaseNow()]) || FALLBACK_SKY[phaseNow()] || FALLBACK_SKY.day;
-      V.preview(c, { now: Date.now(), reduced: calm(), sky: [sky[0], sky[1]] });
+      if (V.preview(c, { now: Date.now(), reduced: calm(), sky: [sky[0], sky[1]], look: look })) requestAnimationFrame(drawStage); // it is still on its way there
       const dpr = window.devicePixelRatio || 1; // as large as fits in under half the screen, on whole pixels of the phone's own screen
       const k = Math.max(1, Math.floor(Math.min(box.clientWidth / c.width, shown.host.clientHeight * 0.44 / c.height) * dpr)) / dpr;
       c.style.width = c.width * k + 'px';
@@ -155,6 +178,14 @@
       return;
     }
     const V = window.SceneView;
+    if (tab === 'place') { // as on the dock itself, at this hour
+      const p = phaseNow();
+      box.style.height = Math.min(290, Math.round(shown.host.clientHeight * 0.4)) + 'px';
+      if (!V) return;
+      V.want(p);
+      if (V.loaded(p)) V.draw(c, { box: box, scale: 2, phase: p, now: Date.now(), reduced: calm(), pose: 'idle', lit: false, fish: [] });
+      return;
+    }
     const k = shown.host.clientHeight < 520 ? 3 : 4;
     c.width = Math.ceil(box.clientWidth / k);
     c.height = shown.host.clientHeight < 640 ? 50 : 58;
@@ -165,9 +196,9 @@
     g.fillRect(0, 0, c.width, c.height);
     const him = V && V.figure && V.figure();
     if (!him) return;
-    V.want('day');
+    V.want('day', '');
     g.translate(Math.round((c.width - 86) / 2) - LAKE.x, c.height - 58 - LAKE.y);
-    const lake = V.picture('day');
+    const lake = V.picture('day', true);
     if (lake) {
       g.drawImage(lake.bg, 0, 0);
       g.fillStyle = lake.colours.line;
@@ -182,14 +213,23 @@
   // ---------- what can be pressed ----------
   function dress(state) {
     if (window.SceneView && window.SceneView.wear) window.SceneView.wear(state.wear);
+    if (window.SceneView && window.SceneView.place) window.SceneView.place(state.place);
     if (window.CabinView && window.CabinView.furnish) window.CabinView.furnish(state.room);
   }
   // Put a prize on, or take it off again. It stands in state.wear or state.room, by slot.
   function use(id, on, ctx) {
     const p = A.prizes[id];
+    if (!p || p.kind === 'place') { // one of them is always on: home, when no other is
+      if (p && on) ctx.state.place = id; else delete ctx.state.place;
+      dress(ctx.state);
+      ctx.save();
+      ctx.say('Fishing at the ' + (p && on ? p.name : 'home lake'));
+      return;
+    }
     const map = Object.assign({}, ctx.state[p.kind]);
     if (on) map[p.slot] = id; else delete map[p.slot];
     ctx.state[p.kind] = map;
+    if (p.kind === 'room') look = p.slot;
     dress(ctx.state);
     ctx.save();
     ctx.say(p.name + (p.kind === 'wear' ? on ? ' on' : ' off' : on ? ' in the cabin' : ' put away'));
@@ -221,7 +261,7 @@
   window.addEventListener('stillwaters:scene', late);
   window.addEventListener('stillwaters:cabin', late);
   window.addEventListener('resize', late);
-  window.addEventListener('hashchange', () => { tab = 'awards'; }); // each visit starts at the list
+  window.addEventListener('hashchange', () => { tab = 'awards'; look = ''; }); // each visit starts at the list
 
   // ---------- a prize is won ----------
   // His tackle box: painted like the dock and the cabin, no outlines, a few flat tones.
@@ -308,13 +348,13 @@
   }
 
   let line = Promise.resolve(); // one box at a time
-  function unlock(ids, ctx) {
+  function unlock(ids, ctx, more) {
     const list = (ids || []).filter((id) => byId[id]);
     if (!list.length) return Promise.resolve();
-    line = line.then(() => new Promise((done) => openBox(list, ctx, done)));
+    line = line.then(() => new Promise((done) => openBox(list, ctx, more, done)));
     return line;
   }
-  function openBox(ids, ctx, done) {
+  function openBox(ids, ctx, more, done) {
     const app = document.getElementById('app') || document.body;
     const before = document.activeElement;
     const el = document.createElement('div');
@@ -325,7 +365,8 @@
     const others = Array.from(app.children).filter((o) => !o.inert && !/^(SCRIPT|STYLE)$/.test(o.tagName)); // everything behind waits
     others.forEach((o) => { o.inert = true; });
     app.appendChild(el);
-    const together = ids.length > MANY;
+    const together = ids.length > (more ? 1 : MANY);
+    if (together) ids.sort((a, b) => (A.prizes[byId[b].prize].kind === 'place') - (A.prizes[byId[a].prize].kind === 'place')); // the big ones first
     let i = 0;
     let t0 = 0;
     let timer = 0;
@@ -396,6 +437,17 @@
     show(true);
   }
 
+  function framed(c) {
+    if (!c) return null;
+    const out = document.createElement('canvas');
+    out.width = c.width + 6;
+    out.height = c.height + 6;
+    const g = out.getContext('2d');
+    [['#d6a24e', 0], ['#8a5f34', 1], ['#5a2836', 2]].forEach((f) => { g.fillStyle = f[0]; g.fillRect(f[1], f[1], out.width - 2 * f[1], out.height - 2 * f[1]); });
+    g.drawImage(c, 3, 3);
+    return out;
+  }
+
   // The box on the boards in lamplight, t ms after it came. Everything is in art pixels; the words above and below say how much room there is.
   function paintBox(el, t, prize) {
     const c = el.firstChild;
@@ -423,8 +475,9 @@
 
     g.fillStyle = NIGHT[0];
     g.fillRect(0, 0, W, H);
-    const art = prize && thumbOf(prize);
-    const k = art && art.height * 2 <= mouth - top - 2 ? 2 : 1;
+    const far = prize && A.prizes[prize].kind === 'place'; // the whole of a place, as a picture in a frame
+    const art = prize && (far ? framed(window.SceneView && window.SceneView.view(prize)) : thumbOf(prize));
+    const k = art && art.height * 2 <= mouth - top - 2 && art.width * 2 < W ? 2 : 1;
     const mid = art ? Math.max(top + Math.ceil(art.height * k / 2), Math.round((top + mouth - 14) / 2)) : Math.round((top + mouth - 14) / 2); // where the prize comes to rest
     const rise = 1 - Math.pow(1 - Math.min(1, Math.max(0, up) / RISE_MS), 3);
     const heart = Math.round(mouth - 6 + (mid - mouth + 6) * rise); // the middle of the light, which comes out of the box with the prize

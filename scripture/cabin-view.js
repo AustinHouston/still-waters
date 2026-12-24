@@ -1,7 +1,7 @@
 // cabin-view.js — draws the painted cabin on the Trophies screen, the wooden plaques the fish hang on, and finds each plaque its place.
 // The pictures are made by tools/cabin_scene.py into scripture/cabin/: ceiling.png (the roof, held to the top of the screen), wall.png
 // (logs, repeats upward: the part that stretches), room-0..3.png (the hearth scene, held to the bottom, once for each breath of the
-// firelight), fire.png and cabin-data.js (where everything goes). See DOCK-ART-NOTES.md. They are fetched on the first visit (want). If
+// firelight), far-*.png (the far end of the same room, which scrolls into view), fire.png and cabin-data.js (where everything goes). See DOCK-ART-NOTES.md. They are fetched on the first visit (want). If
 // they cannot be, failed() turns true and app.js falls back on its older wall. What he has won for the room (furnish) is one picture each,
 // item-*.png, fetched when it is first put there, and thumbs.png shows them all alone (thumb).
 (function () {
@@ -19,6 +19,7 @@
   let wall = null;
   let fire = null;
   let roof = null;
+  let far = [];              // the same three pictures of the far end: wall, roof, room
   const items = {};          // id -> its picture, or true while it is on its way
   let here = {};             // slot -> id: what stands in the room
   let alone = null;          // thumbs.png, or true while it is on its way
@@ -32,13 +33,14 @@
     if (asked || !D) return;
     asked = true;
     failed = false;
-    const names = ['wall', 'fire', 'ceiling'];
+    const names = ['wall', 'fire', 'ceiling', 'far-wall', 'far-ceiling', 'far-room'];
     for (let i = 0; i < D.rooms; i++) names.push('room-' + i);
     Promise.all(names.map((n) => image('cabin/' + n + '.png'))).then((imgs) => {
       wall = imgs[0];
       fire = imgs[1];
       roof = imgs[2];
-      rooms.push(...imgs.slice(3));
+      far = imgs.slice(3, 6);
+      rooms.push(...imgs.slice(6));
       loaded = true;
       tell();
     }, () => { failed = true; tell(); });
@@ -46,7 +48,7 @@
   window.addEventListener('online', () => { if (failed) { asked = false; want(); } });
 
   // What stands in the room: { slot: id }, as in state.room. An id nobody knows, or one in another's place, is nothing there.
-  const SLOTS = ['rug', 'window', 'wall', 'floor', 'mantel_l', 'mantel_r', 'chair', 'table', 'hearth', 'ceiling']; // back to front
+  const SLOTS = ['rug', 'window', 'wall', 'floor', 'mantel_l', 'mantel_r', 'chair', 'table', 'hearth', 'ceiling', 'sill', 'nook', 'shelf', 'bench', 'bunk', 'bedside']; // back to front
   function furnish(map) {
     here = {};
     if (!D) return;
@@ -75,17 +77,21 @@
     return c;
   }
 
-  // o: { now, reduced, sky: [top, bottom] }. Fills the canvas's parent box.
-  // Returns the scale (CSS px per art px) and the stretch of clear wall for plaques, in CSS px from the canvas's top-left; hang.over is the
-  // middle of the mantel, from the left of that stretch.
+  // o: { now, reduced, sky: [top, bottom] }. The canvas is as high as its parent box and as wide as the whole room, which is wider than the
+  // box and scrolls in it; at its left end the hearth stands where it always has.
+  // Returns the scale (CSS px per art px) and the stretch of clear wall for plaques, in CSS px from the canvas's top-left. hang.w and hang.h
+  // are the part over the hearth: a plaque's place is kept as a share of those, so it stays where it was however long the wall is. wide and
+  // deep are the whole of it, and from is where the deeper part begins, over the low furniture. over is the middle of the mantel.
   function draw(c, o) {
     const cw = c.parentElement.clientWidth;
     const ch = c.parentElement.clientHeight;
     if (!cw || !ch) return null;
     // As large as the width allows, but never so large that a wide, low window has no wall left to hang fish on.
     const scale = Math.max(2, Math.min(Math.floor(cw / (D.safe[1] - D.safe[0])), Math.floor(ch / (D.band + CLEAR_WALL))));
-    const W = Math.ceil(cw / scale);
+    const V = Math.ceil(cw / scale);
     const H = Math.ceil(ch / scale);
+    const ox = Math.round((V - D.w) / 2);
+    const W = Math.max(V, ox + D.wide);
     if (c.width !== W || c.height !== H) {
       c.width = W;
       c.height = H;
@@ -94,14 +100,20 @@
       c._cabin = null;
     }
     const eaves = Math.max(ROOF_LEAST, Math.min(D.ceiling.h, Math.round((H - 230) * 0.32))); // the roof comes down this far: taller screens see more of it
-    paint(c, eaves, o);
+    paint(c, eaves, o, ox);
     const top = eaves + HANG_TOP;
-    const over = Math.round((W - D.w) / 2) + D.fire.x + D.fire.w / 2 - HANG_SIDE;
-    return { scale: scale, hang: { x: HANG_SIDE * scale, y: top * scale, w: cw - 2 * HANG_SIDE * scale, h: Math.max(0, (H - D.band - top) * scale), over: over * scale } };
+    const over = ox + D.fire.x + D.fire.w / 2 - HANG_SIDE;
+    const h = Math.max(0, (H - D.band - top) * scale);
+    return {
+      scale: scale,
+      hang: { x: HANG_SIDE * scale, y: top * scale, w: cw - 2 * HANG_SIDE * scale, h: h, over: over * scale, wide: (W - 2 * HANG_SIDE) * scale, deep: h + (D.far.foot - (D.h - D.band)) * scale, from: (ox + D.far.from - HANG_SIDE) * scale },
+    };
   }
 
-  // The whole room at one canvas px per art px, with a low wall so that all ten places show: for the closet. The caller sizes it with CSS.
+  // One part of the room at one canvas px per art px, with a low wall so that all its places show: for the closet. The caller sizes it with CSS.
+  // o.look: the slot to look at; without one, the hearth. The picture glides there.
   const PREVIEW = { w: 188, h: 206, eaves: 42 };
+  const GLIDE_MS = 420;
   function preview(c, o) {
     if (!D) return;
     want();
@@ -110,11 +122,18 @@
       c.height = PREVIEW.h;
       c._cabin = null;
     }
-    paint(c, PREVIEW.eaves, o);
+    const t = o.look && Object.values(D.items).find((i) => i.slot === o.look);
+    const to = t && t.x >= D.w ? Math.min(D.wide - PREVIEW.w, Math.round(t.x + t.w / 2 - PREVIEW.w / 2)) : (D.w - PREVIEW.w) / 2;
+    if (glide.to !== to) glide = { from: glide.at === undefined || o.reduced ? to : glide.at, to: to, t0: o.now };
+    const far = Math.min(1, (o.now - glide.t0) / GLIDE_MS);
+    glide.at = Math.round(glide.from + (to - glide.from) * far * far * (3 - 2 * far));
+    paint(c, PREVIEW.eaves, o, -glide.at);
+    return far < 1; // still on its way
   }
+  let glide = {};
 
   // Paint the room into a canvas whose size is in art px. The hearth scene stands on its bottom edge, the roof hangs from its top.
-  function paint(c, eaves, o) {
+  function paint(c, eaves, o, ox) { // ox: where the picture's first column stands
     const W = c.width;
     const H = c.height;
     const ctx = c.getContext('2d');
@@ -124,7 +143,6 @@
       return;
     }
     if (!here.table) furnish(here);
-    const ox = Math.round((W - D.w) / 2); // the picture is centred: wider windows see more of its sides
     const oy = H - D.h;
     const flame = o.reduced ? 0 : Math.floor(o.now / FLAME_MS) % D.fire.frames;
     const breath = o.reduced ? 0 : Math.floor(o.now / BREATH_MS) % D.rooms;
@@ -132,7 +150,7 @@
       const t = D.items[here[slot]];
       return { id: here[slot], t: t, x: ox + t.x, y: (slot === 'ceiling' ? eaves : oy) + t.y, frame: o.reduced ? 0 : Math.floor(o.now / (t.ms || 1000)) % t.frames, roof: slot === 'ceiling', pet: slot === 'hearth' };
     });
-    const seen = [flame, breath, o.sky, things.map((i) => i.id + i.frame)].join();
+    const seen = [ox, flame, breath, o.sky, things.map((i) => i.id + i.frame)].join();
     if (c._cabin === seen) return; // nothing has moved since the last call
     c._cabin = seen;
 
@@ -141,41 +159,46 @@
     ctx.clearRect(0, 0, W, H);
 
     // a. The wall above the hearth scene, one repeat on another.
-    for (let y = oy - D.tile; y > -D.tile; y -= D.tile) ctx.drawImage(wall, ox, y);
+    for (let y = oy - D.tile; y > -D.tile; y -= D.tile) { ctx.drawImage(wall, ox, y); ctx.drawImage(far[0], ox + D.w, y); }
 
     // b. The sky, then the room over it: the window panes are only a thin film with the far shore in it.
-    const g = D.window;
-    const sky = ctx.createLinearGradient(0, oy + g.y, 0, oy + g.y + g.h);
-    sky.addColorStop(0, o.sky[0]);
-    sky.addColorStop(1, o.sky[1]);
-    ctx.fillStyle = sky;
-    ctx.fillRect(ox + g.x, oy + g.y, g.w, g.h);
+    [D.window, D.window2].forEach((g) => {
+      const sky = ctx.createLinearGradient(0, oy + g.y, 0, oy + g.y + g.h);
+      sky.addColorStop(0, o.sky[0]);
+      sky.addColorStop(1, o.sky[1]);
+      ctx.fillStyle = sky;
+      ctx.fillRect(ox + g.x, oy + g.y, g.w, g.h);
+    });
     ctx.drawImage(rooms[breath], ox, oy);
+    ctx.drawImage(far[2], ox + D.w, oy);
 
     // c. The flames.
     ctx.drawImage(fire, flame * D.fire.w, 0, D.fire.w, D.fire.h, ox + D.fire.x, oy + D.fire.y, D.fire.w, D.fire.h);
 
     // d. The roof, with its shadow on the wall. On a window wider than the picture its edge columns are carried outward: logs and beam simply run on.
     ctx.drawImage(roof, ox, eaves - D.ceiling.h);
+    ctx.drawImage(far[1], ox + D.w, eaves - D.ceiling.h);
     if (ox > 0) {
       ctx.drawImage(c, ox, 0, 1, H, 0, 0, ox, H);
-      ctx.drawImage(c, ox + D.w - 1, 0, 1, H, ox + D.w, 0, W - ox - D.w, H);
+      if (W > ox + D.wide) ctx.drawImage(c, ox + D.wide - 1, 0, 1, H, ox + D.wide, 0, W - ox - D.wide, H);
     }
 
     // e. What he has won, back to front, each with its small stepped glow if it gives light. Under a low roof nothing hangs from it.
     things.forEach((i) => {
       if (i.roof && eaves < D.ceiling.least) return;
       ctx.drawImage(items[i.id], i.frame * i.t.w, 0, i.t.w, i.t.h, i.x, i.y, i.t.w, i.t.h);
-      (i.t.glow || []).forEach(([gx, gy, far]) => {
-        ctx.fillStyle = 'rgba(255, 190, 104, 0.055)';
-        [0.32, 0.52, 0.74, 1].forEach((share) => {
-          const r = Math.round(far * share);
-          for (let d = -r; d <= r; d++) {
-            const half = Math.round(Math.sqrt(r * r - d * d));
-            ctx.fillRect(ox + gx - half, (i.roof ? eaves : oy) + gy + d, half * 2 + 1, 1);
-          }
-        });
-      });
+      (i.t.glow || []).forEach((g) => shine(ctx, ox + g[0], (i.roof ? eaves : oy) + g[1], g[2]));
+    });
+    shine(ctx, ox + D.lamp[0], oy + D.lamp[1], D.lamp[2] + breath % 2); // and the lamp on the workbench
+  }
+  function shine(ctx, x, y, reach) {
+    ctx.fillStyle = 'rgba(255, 190, 104, 0.055)';
+    [0.32, 0.52, 0.74, 1].forEach((share) => {
+      const r = Math.round(reach * share);
+      for (let d = -r; d <= r; d++) {
+        const half = Math.round(Math.sqrt(r * r - d * d));
+        ctx.fillRect(x - half, y + d, half * 2 + 1, 1);
+      }
     });
   }
 
