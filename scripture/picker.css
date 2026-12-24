@@ -19,9 +19,9 @@
 /* The reference, building up as you tap. Each part is a key back to its own grid. */
 .pk-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 10px 0 19px; }
 .pk-grow { flex: 1; }
-.pk-week { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; flex: none; padding: 0 19px 8px; font-size: 0.9375rem; line-height: 1.3; color: var(--mist); font-variant-numeric: tabular-nums; }
-.pk-week b { font-weight: 700; color: var(--accent); } /* the week being filled, in sight at every step */
-.pk-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 11px; min-width: 0; font-size: 1.375rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.pk-week { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; flex: none; padding: 0 19px 8px; font-size: var(--t-small); line-height: var(--l-ui); color: var(--mist); font-variant-numeric: tabular-nums; }
+.pk-week b { font-weight: var(--w-strong); color: var(--accent); } /* the week being filled, in sight at every step */
+.pk-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 11px; min-width: 0; font-size: var(--t-head); font-weight: var(--w-strong); line-height: var(--l-tight); }
 .pk-ref span { margin: 0 -7px; }
 .pk-part { min-width: 44px; height: 44px; padding: 0 6px; background: var(--panel); box-shadow: inset 0 calc(-1 * var(--u)) 0 var(--line); white-space: nowrap; }
 .pk-part:last-child { box-shadow: inset 0 calc(-1 * var(--u)) 0 var(--accent); }
@@ -34,32 +34,32 @@
 .pk-grid.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .pk-grid.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .pk-grid + .pk-grid { margin-top: 18px; }
-.pk-cell { position: relative; height: 48px; background: var(--panel); box-shadow: inset 0 0 0 2px var(--line); font-size: 1.125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.five .pk-cell { font-size: min(0.9375rem, 4.4vw); } /* "2 Thess" has to fit however large the text */
+.pk-cell { position: relative; height: 48px; background: var(--panel); box-shadow: inset 0 0 0 2px var(--line); font-size: var(--t-body); font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: var(--w-name); }
+.five .pk-cell { font-size: min(var(--t-small), 4.4vw); } /* "2 Thess" has to fit however large the text */
 .pk-cell:active { background: var(--fill, var(--line)); }
 .pk-cell[aria-current] { box-shadow: inset 0 0 0 2px var(--accent); }
 .pk-cell.hint { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); }
-.pk-cell[aria-pressed='true'] { box-shadow: none; background: var(--accent); color: var(--mark-ink); font-weight: 600; }
+.pk-cell[aria-pressed='true'] { box-shadow: none; background: var(--accent); color: var(--mark-ink); font-weight: var(--w-strong); }
 .pk-cell.end[aria-pressed='true'] { box-shadow: inset 0 -5px 0 var(--accent-lip); }
-.pk-cell.has { padding-right: 20px; font-size: min(1.125rem, 4.3vw); }
+.pk-cell.has { padding-right: 20px; font-size: min(var(--t-body), 4.3vw); }
 .pk-cell img { position: absolute; right: 1px; top: 12px; }
 .pk-head .seg { gap: 8px; background: none; }
 .pk-head .seg button { padding: 0 12px; background: var(--panel); color: var(--mist); opacity: 1; }
 .pk-head .seg button[aria-pressed='true'] { background: var(--fill, var(--line)); color: var(--text); }
 .pk-cell:focus-visible, .pk-part:focus-visible { outline-offset: 2px; }
-.pk-all, .pk-more { width: 100%; font-size: 1rem; }
+.pk-all, .pk-more { width: 100%; font-size: var(--t-body); }
 .pk-all { margin-bottom: 14px; }
 .pk-more { margin-top: 8px; }
-.pk-end { padding: 10px 3px 4px; font-size: 0.875rem; line-height: 1.35; color: var(--mist); }
+.pk-end { padding: 10px 3px 4px; font-size: var(--t-small); line-height: var(--l-text); color: var(--mist); }
 
 /* With no server: a dot on what has words already, and what the dot means */
 .pk-dot, .pk-cell.dot::after { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .pk-cell.dot::after { content: ''; position: absolute; right: 5px; top: 5px; }
 .pk-cell.dot[aria-pressed='true']::after { background: var(--mark-ink); }
-.pk-key { display: flex; align-items: center; gap: 8px; padding: 0 3px 10px; font-size: 0.875rem; line-height: 1.3; color: var(--mist); }
+.pk-key { display: flex; align-items: center; gap: 8px; padding: 0 3px 10px; font-size: var(--t-small); line-height: var(--l-ui); color: var(--mist); }
 
 /* Waiting: a bobber dipping in the water */
-.pk-wait { display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 100%; font-size: 1.0625rem; text-align: center; }
+.pk-wait { display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 100%; font-size: var(--t-body); text-align: center; }
 .pk-wait .icon, .pk-retry { background: var(--panel); }
 .pk-bob { animation: pk-dip 1400ms steps(6) infinite; }
 @keyframes pk-dip { 50% { transform: translateY(9px); } }
@@ -68,10 +68,10 @@
 .pk-foot { flex: none; padding: 10px 19px 0; border-top: var(--u) solid var(--panel); }
 .pk-card { position: relative; height: 154px; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px; background: var(--paper); color: var(--ink); --b: var(--shade); scrollbar-width: thin; scrollbar-color: var(--shade) transparent; }
 .pk-card .tag { float: right; margin: 2px 0 6px 10px; }
-.pk-text { font-family: var(--font-verse); font-size: 1.1875rem; line-height: 1.5; text-wrap: pretty; }
-.pk-text sup { margin-right: 3px; font-family: var(--font-ui); font-size: 0.75rem; line-height: 0; color: #6b6072; }
-.pk-lack { margin-bottom: 6px; font-size: 0.875rem; line-height: 1.35; }
-.pk-mid { display: grid; place-content: center; justify-items: center; gap: 10px; height: 100%; font-size: 0.9375rem; line-height: 1.35; text-align: center; text-wrap: balance; }
+.pk-text { font-family: var(--font-verse); font-size: var(--v-long); line-height: var(--l-verse); text-wrap: pretty; }
+.pk-text sup { margin-right: 3px; font-family: var(--font-ui); font-size: var(--t-note); line-height: 0; color: #6b6072; }
+.pk-lack { margin-bottom: 6px; font-size: var(--t-small); line-height: var(--l-text); }
+.pk-mid { display: grid; place-content: center; justify-items: center; gap: 10px; height: 100%; font-size: var(--t-small); line-height: var(--l-text); text-align: center; text-wrap: balance; }
 /* The version and the button share one row, so the grid above keeps its room. */
 .pk-do { display: flex; align-items: center; gap: 13px; margin-top: 16px; }
 .pk-do .seg { flex: none; }
@@ -85,11 +85,11 @@
 @media (max-width: 345px) {
   .pk-grid.six { grid-template-columns: repeat(5, minmax(0, 1fr)); } /* six would be narrower than a fingertip */
   .pk-foot .plus { display: none; } /* the word and the week need the room */
-  .pk-foot .go small { white-space: normal; line-height: 1.1; }
+  .pk-foot .go small { white-space: normal; line-height: var(--l-tight); }
 }
 @media (max-height: 700px) {
   .pk-card { height: 112px; padding: 10px 12px; }
-  .pk-text { font-size: 1.125rem; line-height: 1.45; }
+  .pk-text { font-size: var(--v-long); line-height: var(--l-verse); }
   .pk-do { margin-top: 12px; }
   .pk-foot .go { height: 56px; }
 }
