@@ -5,7 +5,7 @@
   flex-direction: column;
   width: 100%;
   max-width: 480px;
-  height: calc(92% - env(safe-area-inset-top)); /* one height for every step, so the sheet never jumps */
+  height: calc(92% - var(--top)); /* one height for every step, so the sheet never jumps */
   margin: 0 auto;
   background: var(--ground);
   border-top: var(--u) solid var(--line);

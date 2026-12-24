@@ -70,6 +70,9 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+/* The room kept free at the top of every screen. A home-screen app is told 0 by iOS, though the phone still paints over its first few pixels. */
+:root { --top: env(safe-area-inset-top); }
+:root.athome { --top: max(24px, env(safe-area-inset-top)); }
 body {
   margin: 0;
   background: var(--ground);
@@ -127,14 +130,14 @@ img.px[data-sprite^='fish_'], img.px[data-crop]:not(.flat) {
 #view { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--line) transparent; } /* no anchoring: it would push back while a carried row scrolls the list */
 #view:focus { outline: none; }
 /* On the home screen, iOS 26 and later blur the top 100px or so of a web app, scrolled or not, unless something of one plain colour is fixed there:
-   full width, more than 10px high. So this is, always in the colour of what lies under it. A gradient, or a bar that scrolls, does not count. */
-#lid { display: none; position: fixed; z-index: 30; top: 0; left: 0; right: 0; height: max(11px, env(safe-area-inset-top)); background-color: var(--lid, var(--ground)); pointer-events: none; }
+   full width, more than 10px high. --top keeps everything else clear of it. So this is, always in the colour of what lies under it. A gradient, or a bar that scrolls, does not count. */
+#lid { display: none; position: fixed; z-index: 30; top: 0; left: 0; right: 0; height: max(12px, env(safe-area-inset-top)); background-color: var(--lid, var(--ground)); pointer-events: none; }
 .athome #lid { display: block; } /* set by app.js when it was opened from the home screen */
 body:has(.wall.cabin):has(#practice[hidden]) #lid { background-color: #191621; } /* the roof */
 body:has(#sheet:not([hidden])) #lid, body:has(.st-over) #lid { background-color: color-mix(in srgb, var(--ground) 28%, #040816); } /* behind a sheet */
 body:has(#signline:not([hidden])) #lid { background-color: var(--accent); }
 body:has(.unsaved) #lid { background-color: var(--warn); }
-.page { padding: env(safe-area-inset-top) 16px 20px; }
+.page { padding: var(--top) 16px 20px; }
 #cta { padding: 10px 20px 24px; } /* clear of the raised tab */
 #cta:empty { display: none; }
 #nav {
@@ -187,18 +190,18 @@ body:has(.unsaved) #lid { background-color: var(--warn); }
 .tag[data-act='ownask'] { opacity: 1; background: var(--ground); }
 .dayhead .tag { margin: 0 12px 13px 0; }
 .wall > .tag { position: absolute; left: 18px; bottom: 18px; z-index: 1; }
-.wall.cabin > .tag { left: auto; right: 16px; bottom: auto; top: calc(env(safe-area-inset-top) + 14px); background: rgba(19, 17, 27, 0.6); opacity: 0.8; } /* up in the dark of the roof, off the furniture */
+.wall.cabin > .tag { left: auto; right: 16px; bottom: auto; top: calc(var(--top) + 14px); background: rgba(19, 17, 27, 0.6); opacity: 0.8; } /* up in the dark of the roof, off the furniture */
 button.tag::after { content: ''; position: absolute; inset: -14px; } /* a bigger place to tap */
 
 /* What day this screen is about, above the picture. */
-.date { flex: none; padding: calc(env(safe-area-inset-top) + 11px) 20px 10px; font-size: min(1.3125rem, 6.4vw); font-weight: 600; line-height: 1.15; }
+.date { flex: none; padding: calc(var(--top) + 11px) 20px 10px; font-size: min(1.3125rem, 6.4vw); font-weight: 600; line-height: 1.15; }
 .dayhead + .scene { height: var(--scene-h); }
 .dayhead { flex: none; display: flex; align-items: flex-end; }
 .dayhead .date { flex: 1; min-width: 0; }
 .dayhead .icon { margin: 0 8px 0 0; }
 /* ---------- the dock: one picture from the sky down into the water ---------- */
 .lake { min-height: 100%; display: flex; flex-direction: column; }
-.scene { position: relative; flex: none; height: calc(var(--scene-h) + env(safe-area-inset-top)); overflow: hidden; background: var(--w4); }
+.scene { position: relative; flex: none; height: calc(var(--scene-h) + var(--top)); overflow: hidden; background: var(--w4); }
 .pond { position: absolute; left: 0; bottom: 0; }
 .skytap { position: absolute; inset: 0 0 46% 0; width: 100%; height: auto; }
 /* Which hour is being looked at, while it is not this one. */
@@ -350,13 +353,13 @@ p.waitmsg { flex-direction: row; align-items: center; }
 .act.sure { background: var(--accent); color: var(--mark-ink); --b: var(--accent-edge); --lip: var(--accent-lip); }
 
 /* The phone refused to save: a line over every screen until it takes one. */
-#saveline { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 12px 0 20px; background: var(--warn); color: var(--mark-ink); font-size: 1rem; font-weight: 600; }
-#signline { flex: none; display: grid; place-items: center; min-height: calc(44px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 20px 0; font-weight: 600; background: var(--accent); color: var(--mark-ink); }
+#saveline { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: calc(52px + var(--top)); padding: var(--top) 12px 0 20px; background: var(--warn); color: var(--mark-ink); font-size: 1rem; font-weight: 600; }
+#signline { flex: none; display: grid; place-items: center; min-height: calc(44px + var(--top)); padding: var(--top) 20px 0; font-weight: 600; background: var(--accent); color: var(--mark-ink); }
 #signline[hidden] { display: none; }
 #signline:focus-visible { outline-color: var(--mark-ink); outline-offset: -5px; }
 #saveline .undo { background: var(--ground); color: var(--text); }
 #saveline :focus-visible { outline-color: var(--mark-ink); outline-offset: 2px; }
-.unsaved #practice, .unsaved #sheet { top: calc(52px + env(safe-area-inset-top)); }
+.unsaved #practice, .unsaved #sheet { top: calc(52px + var(--top)); }
 
 /* The save could not be read: nothing else is on screen until one of the three is chosen. */
 #bad { position: absolute; inset: 0; z-index: 9; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 24px; background: var(--ground); }
@@ -438,7 +441,7 @@ p.ltie { font-weight: 500; color: var(--mist); }
 .tally .tag { height: auto; }
 .tally button:active { background: var(--fill); }
 /* The three views stay in reach while the days go by underneath. */
-.hbar { position: sticky; top: 0; z-index: 2; margin: 8px -16px 0; padding: calc(env(safe-area-inset-top) + 8px) 20px 8px; background: var(--ground); }
+.hbar { position: sticky; top: 0; z-index: 2; margin: 8px -16px 0; padding: calc(var(--top) + 8px) 20px 8px; background: var(--ground); }
 #view.barred.cut-top { -webkit-mask-image: none; mask-image: none; }
 #view.barred.cut-bottom { -webkit-mask-image: linear-gradient(#000 calc(100% - 34px), transparent); mask-image: linear-gradient(#000 calc(100% - 34px), transparent); }
 .seg.views { width: 100%; }
@@ -452,7 +455,7 @@ p.ltie { font-weight: 500; color: var(--mist); }
 .key .today { outline: 2px solid var(--accent) !important; outline-offset: -2px !important; }
 .weeks .past:first-child { margin-top: 8px; }
 .older { margin: 16px 4px 4px; width: calc(100% - 8px); }
-.cal { margin: 10px 4px 26px; scroll-margin-top: calc(env(safe-area-inset-top) + 66px); }
+.cal { margin: 10px 4px 26px; scroll-margin-top: calc(var(--top) + 66px); }
 .cal h2 { padding: 0 0 8px; font-size: 1.25rem; font-weight: 600; }
 .cal h2:focus { outline: none; }
 /* Scoped to the calendar: .letters is also the name of a practice mode, on the verse card. */
@@ -534,7 +537,7 @@ button.month:active { background: var(--panel); }
   display: flex;
   flex-direction: column;
   background: var(--ground);
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: var(--top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 .pbar { display: flex; align-items: center; gap: 8px; padding: 11px 14px 6px 10px; }
 .steps { flex: 1; }
@@ -653,7 +656,7 @@ button.month:active { background: var(--panel); }
 
 /* The end of a session: back at the dock with the catch. */
 .finview { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.fin { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: calc(-1 * env(safe-area-inset-top)) calc(-1 * env(safe-area-inset-right)) 0 calc(-1 * env(safe-area-inset-left)); }
+.fin { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: calc(-1 * var(--top)) calc(-1 * env(safe-area-inset-right)) 0 calc(-1 * env(safe-area-inset-left)); }
 /* Each fish spans the same four rows (fish, reference, dots, words), so whatever its size they all stand on one line. */
 .haul { display: grid; grid-template-columns: repeat(var(--across), minmax(0, 1fr)); gap: 7px 8px; margin: 24px 0 0; }
 .haul li { display: grid; grid-row: span 4; grid-template-rows: subgrid; justify-items: center; align-items: start; }
@@ -684,7 +687,7 @@ button.month:active { background: var(--panel); }
 /* ---------- sheets: add a verse, or read a fish ---------- */
 #sheet { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(4, 8, 22, 0.72); }
 /* The top with Close and the foot with the play button stay put; only what is between them scrolls. */
-.sheet { max-height: calc(100% - 28px - env(safe-area-inset-top)); display: flex; flex-direction: column; background: var(--ground); border-top: var(--u) solid var(--line); padding: 8px 16px calc(14px + env(safe-area-inset-bottom)); }
+.sheet { max-height: calc(100% - 28px - var(--top)); display: flex; flex-direction: column; background: var(--ground); border-top: var(--u) solid var(--line); padding: 8px 16px calc(14px + env(safe-area-inset-bottom)); }
 .shead, .sfoot { flex: none; }
 .sbody { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 0 -16px; padding: 4px 16px 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .sfoot { display: grid; gap: 14px; padding: 10px 4px 4px; }
@@ -743,7 +746,7 @@ button.month:active { background: var(--panel); }
 .wplus ~ .pan.right { right: 88px; }
 .pan[hidden], .moving .pan { display: none; }
 .trophy .board { position: absolute; }
-.wallbox { position: absolute; inset: env(safe-area-inset-top) 0 0 0; }
+.wallbox { position: absolute; inset: var(--top) 0 0 0; }
 .wfix { position: absolute; left: 0; top: 0; pointer-events: none; }
 .trophy { position: absolute; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .trophy img.px[data-crop] { position: absolute; filter: none; } /* on the wood a fish needs no rim: its shadow sets it off */
@@ -795,7 +798,7 @@ button.month:active { background: var(--panel); }
   .deep { padding-bottom: 12px; }
   .strip { margin-top: 10px; }
   .verses { gap: 10px; margin-top: 12px; }
-  .date { padding-top: calc(env(safe-area-inset-top) + 7px); padding-bottom: 7px; }
+  .date { padding-top: calc(var(--top) + 7px); padding-bottom: 7px; }
   .strip { padding-top: 4px; }
   .verse { min-height: 50px; }
   .verses:not(.tight) .vopen { min-height: 50px; padding-top: 3px; padding-bottom: 3px; }
@@ -826,3 +829,4 @@ button.month:active { background: var(--panel); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (max-height: 600px) { .starter { display: none; } }
+.tally .tag[data-act='ownask'] { align-self: center; height: auto; min-height: 44px; } /* its own size, not the row's */

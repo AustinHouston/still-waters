@@ -5,7 +5,7 @@
 .aw-head h1 { font-size: 1.625rem; font-weight: 600; line-height: 1.2; }
 .aw-head p { color: var(--mist); font-size: 1rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .aw-head b { font-size: 1.375rem; font-weight: 700; color: var(--text); }
-.aw-top { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: calc(env(safe-area-inset-top) + 10px) 20px 10px; background: var(--ground); }
+.aw-top { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: calc(var(--top) + 10px) 20px 10px; background: var(--ground); }
 
 .aw-group { margin-top: 26px; }
 .aw-top + .aw-group { margin-top: 8px; }
@@ -85,7 +85,7 @@
 .aw-won:focus { outline: none; }
 .aw-won canvas { position: absolute; left: 0; top: 0; }
 .aw-pic canvas { position: static; }
-.aw-did { visibility: hidden; position: relative; padding: calc(env(safe-area-inset-top) + 44px) 24px 6px; }
+.aw-did { visibility: hidden; position: relative; padding: calc(var(--top) + 44px) 24px 6px; }
 .aw-did h2 { font-size: 1.625rem; font-weight: 700; line-height: 1.15; text-wrap: balance; }
 .aw-did p { margin-top: 6px; color: #cfc3cb; text-wrap: balance; }
 .aw-air { flex: 1; min-height: 0; }
@@ -101,6 +101,6 @@
 .named .aw-take, .named .aw-spread { visibility: visible; animation: aw-rise 260ms cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes aw-rise { from { opacity: 0; transform: translateY(14px); } }
 @media (max-height: 600px) {
-  .aw-did { padding-top: calc(env(safe-area-inset-top) + 18px); }
+  .aw-did { padding-top: calc(var(--top) + 18px); }
   .aw-take { gap: 10px; padding-top: 28px; padding-bottom: calc(env(safe-area-inset-bottom) + 12px); }
 }
