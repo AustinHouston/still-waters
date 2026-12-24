@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en" data-phase="day">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Still Waters: memorize Scripture, one fish at a time</title>
+<meta name="description" content="A Scripture memory app set on a quiet pixel-art lake. Every verse is a fish. Practice it a little each day and it ends up on your cabin wall.">
+<meta property="og:title" content="Still Waters">
+<meta property="og:description" content="Memorize Scripture, one fish at a time.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://austinhouston.github.io/still-waters/">
+<meta property="og:image" content="https://austinhouston.github.io/still-waters/site/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#173f6e">
+<link rel="icon" href="scripture/icons/icon-192.png">
+<link rel="stylesheet" href="site/site.css">
+<script>{ const h = new Date().getHours(); document.documentElement.dataset.phase = h >= 5 && h < 8 ? 'dawn' : h >= 8 && h < 16 ? 'day' : h >= 16 && h < 18 ? 'golden' : h >= 18 && h < 20 ? 'dusk' : 'night'; }</script>
+</head>
+<body>
+<header class="lake">
+  <div class="scene"><canvas role="img" aria-label="A man fishing from the end of a dock on a mountain lake"></canvas></div>
+  <div class="pitch">
+    <h1>Still Waters</h1>
+    <p>Memorize Scripture, one fish at a time.</p>
+    <div class="acts"><a class="go" href="scripture/">Go fishing</a><a class="quiet" href="https://github.com/AustinHouston/still-waters">See the code</a></div>
+  </div>
+  <div class="hours" role="group" aria-label="Time of day at the lake">
+    <button data-to="dawn">Dawn</button><button data-to="day">Day</button><button data-to="golden">Late sun</button><button data-to="dusk">Dusk</button><button data-to="night">Night</button>
+  </div>
+</header>
+
+<main>
+  <div class="line" aria-hidden="true"></div>
+
+  <section class="beside">
+    <div class="words">
+      <h2>Every verse is a fish</h2>
+      <p>Pick a few verses for the week. Each one is swimming under the dock, and you catch it by practicing. Two minutes a day is plenty.</p>
+      <p>The lake keeps your hours. Open it before work and the mist is still on the water. Open it at night and the lantern is lit.</p>
+    </div>
+    <img class="phone" src="site/shots/dusk.webp" width="780" height="1688" alt="The Today screen at dusk: the lake, this week’s days, three verses to practice and a Go fishing button">
+  </section>
+
+  <section class="school">
+    <h2>153 real fish</h2>
+    <p>Every one is a real freshwater species, drawn in pixels for this app. A few are rare. Six are legendary.</p>
+    <ul class="fish"></ul>
+  </section>
+
+  <section class="steps">
+    <h2>From reading it to knowing it</h2>
+    <p>A verse moves up a step the day after you get it without a hint. Miss it, and it drops back one. No shame, the fish will wait.</p>
+    <ol>
+      <li><img class="phone" loading="lazy" src="site/shots/read.webp" width="780" height="1688" alt="Psalm 119:105 written out in full on a card"><h3>Read</h3><p>Say it aloud, or listen to it.</p></li>
+      <li><img class="phone" loading="lazy" src="site/shots/fade.webp" width="780" height="1688" alt="The same verse with some of its words blanked out"><h3>Fade</h3><p>Words slip away. Fill them in.</p></li>
+      <li><img class="phone" loading="lazy" src="site/shots/letters.webp" width="780" height="1688" alt="The same verse as first letters only"><h3>Letters</h3><p>Only the first letters are left.</p></li>
+      <li><img class="phone" loading="lazy" src="site/shots/memory.webp" width="780" height="1688" alt="Only the reference, Psalm 119:105, and a fish"><h3>Memory</h3><p>Just you and the reference.</p></li>
+    </ol>
+  </section>
+
+  <section class="beside">
+    <div class="words">
+      <h2>Hang the good ones in the cabin</h2>
+      <p>Practice a verse on five days and it’s yours to keep. It keeps growing the longer you review it, and there’s a wall by the fire waiting for it.</p>
+      <p>Along the way you win things: 53 achievements, each with its own prize. Hats, coats and rods for the fisherman. A cat, a guitar and a braided rug for the cabin.</p>
+    </div>
+    <div class="pair"><img class="phone" loading="lazy" src="site/shots/cabin.webp" width="780" height="1688" alt="The cabin at night: three mounted fish with verse plates above a stone fireplace"><img class="phone" loading="lazy" src="site/shots/awards.webp" width="780" height="1688" alt="The achievements screen, with prizes won and prizes still hidden"></div>
+  </section>
+
+  <section class="beside">
+    <div class="words">
+      <h2>A tackle box for your themes</h2>
+      <p>Tie a lure to a verse to say what it’s about: hope, trust, whatever you need. Then practice just that tray when it’s that kind of day.</p>
+      <p>Your history keeps every day you finished, by week, month and year, along with your streak.</p>
+    </div>
+    <div class="pair"><img class="phone" loading="lazy" src="site/shots/tackle.webp" width="780" height="1688" alt="A green tackle box with a tray of verses for each lure: His word, Hope and Trust"><img class="phone" loading="lazy" src="site/shots/history.webp" width="780" height="1688" alt="The history screen: a four day streak and the verses of each week"></div>
+  </section>
+
+  <section class="home">
+    <h2>Yours, on your own machine</h2>
+    <p>Still Waters is plain HTML, CSS and JavaScript, with a small Python server that needs nothing installed. It runs happily on a Raspberry Pi, and your progress stays there.</p>
+    <pre tabindex="0"><code>git clone https://github.com/AustinHouston/still-waters
+cd still-waters
+cp server/.env.example server/.env
+python3 server/app.py</code></pre>
+    <p>For the ESV, NLT and NASB, add your own free keys from <a href="https://api.esv.org">Crossway</a> and <a href="https://scripture.api.bible">API.Bible</a>. Without keys it uses 13 sample verses in public-domain versions.</p>
+  </section>
+
+  <section class="landed">
+    <img class="catch" src="site/fish/golden_trout.png" alt="A golden trout on the end of the line">
+    <h2>There’s one on the line</h2>
+    <p>The demo runs in your browser with made-up progress, so tap anything.</p>
+    <a class="go" href="scripture/">Go fishing</a>
+  </section>
+</main>
+
+<footer>
+  <p>Verse text on this page and in the demo is from the King James Version, the World English Bible and the American Standard Version, all in the public domain. ESV, NLT and NASB belong to their publishers, who have no part in this project.</p>
+</footer>
+<script src="scripture/scene/scene-data.js"></script>
+<script src="scripture/scene-view.js"></script>
+<script src="site/site.js"></script>
+</body>
+</html>

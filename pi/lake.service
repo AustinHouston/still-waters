@@ -1,0 +1,18 @@
+# Starts the apps when the Pi starts, and again if they ever stop. pi/setup.sh puts this in place and fills in USER and FOLDER.
+[Unit]
+Description=Still Waters and Plot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=USER
+WorkingDirectory=FOLDER
+ExecStart=/usr/bin/python3 -u FOLDER/server/app.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

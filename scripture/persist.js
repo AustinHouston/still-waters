@@ -1,0 +1,291 @@
+// persist.js — keeping the owner's record safe: window.Persist.
+//
+// The record (weeks, days, fish, trophies, settings) lives in this phone's localStorage. A copy goes to the server when there is
+// one, and the newer copy wins. What cannot be read is set aside and never written over without being asked.
+// No Bible text passes through here: store.js hands over references only, and fetches their text again where it is missing.
+//
+// Keys, all in localStorage:
+//   stillwaters.state.v1                    the record; savedAt inside it is when it last changed
+//   stillwaters.state.v1.bad-<date>         an unreadable record, as it was found
+//   stillwaters.state.v1.before-sync        the record that the server's copy last replaced
+//   stillwaters.state.v1.before-import      the record that a file last replaced
+//   stillwaters.sync.v1                     { at: when a copy last matched the server's, seeded: see `link`, who: the person signed in here, 0 for nobody }
+(function () {
+  'use strict';
+
+  const KEY = 'stillwaters.state.v1';
+  const LINK_KEY = 'stillwaters.sync.v1';
+  const ADDRESS = '/api/state';
+  const SEND_MS = 400;             // a copy goes to the server this long after the last save, or at once when the page is put away
+  const TIMEOUT_MS = 15000;
+  const KEEPALIVE_CHARS = 60000;   // browsers refuse to finish a larger request once the page is gone
+
+  const Store = window.VerseStore;
+  const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  const isId = (x) => typeof x === 'string' && /^[\w.-]+$/.test(x);
+  const areIds = (x) => Array.isArray(x) && x.every(isId);
+  const VERSIONS = ['esv', 'nlt', 'nasb'];
+  const LURES = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'white', 'brown'].map((c) => 'lure_' + c);
+  const LURE_NAME_MOST = 24;       // as in app.js
+  const DATE = /^\d{4}-\d\d-\d\d$/;
+  const differ = (list) => new Set(list).size === list.length;
+  const maybe = (x, ok) => x === undefined || ok(x); // parts a save may be without, from before the app kept them
+  const allOf = (x, ok) => isObject(x) && Object.keys(x).every(isId) && Object.values(x).every(ok);
+
+  function get(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  function put(key, text) { try { localStorage.setItem(key, text); return true; } catch (e) { return false; } }
+  function parse(text) { try { return JSON.parse(text); } catch (e) { return null; } }
+  function day() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+  // seeded: this phone's record began as sample data and has not met the server yet, so any copy the server has is worth more.
+  const link = Object.assign({ at: null, seeded: false, who: 0 }, parse(get(LINK_KEY)));
+  function keepLink() { put(LINK_KEY, JSON.stringify(link)); }
+
+  let latest = null;       // { text, at }: the record as last saved, and its savedAt
+  let written = '';        // the same without its savedAt, to tell a real change from the app saving what it just loaded
+  let loadedAt = 0;        // savedAt as this visit found it
+  let settled = false;     // whether this visit has compared copies yet; until then loadedAt speaks for this phone, not the app's own tidying since
+  let met = false;         // whether the server's copy is known not to be newer, so saves can simply be sent
+  let locked = false;      // an unreadable record is in the way
+  let replaced = false;    // the record was swapped underneath the app, which is about to reload: its old one must not be saved over the new
+  let stateOk = true;
+  let server = 'off';
+  let tried = false;       // whether 'off' is an answer or just where we begin
+  let sends = 0;
+  let timer = 0;
+
+  const without = (state) => JSON.stringify(Object.assign({}, state, { savedAt: 0 }));
+  const readable = (state) => isObject(state) && state.v === 1 && isObject(state.weeks);
+  // Stricter, for a record that came from a file or the server: everything that ends up on the page is what it should be.
+  const sound = (state) => readable(state) && isObject(state.days) && isObject(state.fish || {}) && Array.isArray(state.wall || [])
+    && VERSIONS.includes(state.translation) && isId(state.mode)
+    && maybe(state.versions, (x) => allOf(x, (v) => VERSIONS.includes(v)))
+    && maybe(state.lures, (x) => Array.isArray(x) && x.every((l) => isObject(l) && isId(l.id) && LURES.includes(l.lure) && typeof l.name === 'string' && !!l.name.trim() && l.name.length <= LURE_NAME_MOST) && differ(x.map((l) => l.id)) && differ(x.map((l) => l.lure)))
+    && maybe(state.tied, (x) => allOf(x, areIds))
+    && maybe(state.sort, isId)
+    && maybe(state.steps, (x) => isObject(x) && Object.keys(x).every(isId) && allOf(x, (r) => isObject(r) && DATE.test(r.day) && ['base', 'at', 'next'].every((k) => [0, 1, 2, 3].includes(r[k]))))
+    && maybe(state.awards, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.wear, (x) => allOf(x, isId)) && maybe(state.room, (x) => allOf(x, isId)) && maybe(state.theme, isId) && maybe(state.sky, isId)
+    && ['weeks', 'days'].every((part) => Object.keys(state[part]).every((date) => DATE.test(date)))
+    && Object.values(state.weeks).every(areIds) && Object.values(state.days).every((d) => isObject(d) && areIds(d.got) && (d.goal === undefined || areIds(d.goal)))
+    && Object.keys(state.fish || {}).every(isId) && Object.values(state.fish || {}).every(isId) && (state.wall || []).every((m) => isObject(m) && isId(m.id));
+
+  // ---------- this phone ----------
+  function load() {
+    const raw = get(KEY);
+    const state = parse(raw);
+    locked = false;
+    if (raw === null) {
+      link.seeded = true;
+      return { status: 'empty', state: null, badKey: null };
+    }
+    if (!readable(state)) {
+      locked = true;
+      stateOk = false;
+      let badKey = KEY + '.bad-' + day();
+      for (let n = 2; get(badKey) !== null && get(badKey) !== raw; n++) badKey = KEY + '.bad-' + day() + '-' + n; // a second bad one on the same day
+      return { status: 'bad', state: null, badKey: put(badKey, raw) ? badKey : null };
+    }
+    stateOk = true;
+    written = without(state);
+    loadedAt = state.savedAt || 0;
+    latest = { text: raw, at: loadedAt };
+    return { status: 'ok', state: state, badKey: null };
+  }
+
+  const saved = () => stateOk && Store.saved();
+  function tell() { window.dispatchEvent(new CustomEvent('stillwaters:saved', { detail: { ok: saved() } })); }
+
+  function save(state) {
+    if (replaced) return true;
+    if (!locked) {
+      const now = without(state);
+      if (now !== written || !state.savedAt) state.savedAt = Date.now(); // saving what was just loaded is not news, and must not beat a newer copy
+      latest = { text: JSON.stringify(state), at: state.savedAt };
+      stateOk = put(KEY, latest.text);
+      if (stateOk) written = now;
+      keepLink();
+      if (!Store.saved()) Store.save();
+      queue();
+    }
+    tell();
+    return saved();
+  }
+
+  function startOver() {
+    locked = false;
+    latest = null;
+    link.seeded = true; // the server may still have the good record
+  }
+
+  // ---------- the server's copy ----------
+  function setServer(value) {
+    if (value === server) return;
+    server = value;
+    window.dispatchEvent(new Event('stillwaters:server'));
+  }
+  function fail(error) { setServer(error.code === 'none' || error.code === 'not_found' ? 'off' : error.code === 'signin' ? 'signin' : 'failed'); }
+  function agree() {
+    link.at = Date.now();
+    link.seeded = false;
+    keepLink();
+    setServer('ok');
+  }
+
+  // Get the server's copy, or put ours there. Rejects with { code }; 'none' means there is no server here, as far as this phone has ever known.
+  async function ask(body) {
+    const stop = new AbortController();
+    const limit = setTimeout(() => stop.abort(), TIMEOUT_MS);
+    const silent = { code: link.at ? 'offline' : 'none' };
+    try {
+      const response = await fetch(ADDRESS + '?who=' + link.who, body
+        ? { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: body.length < KEEPALIVE_CHARS, signal: stop.signal }
+        : { cache: 'no-store', signal: stop.signal });
+      const answer = await response.json();
+      if (response.ok && isObject(answer) && typeof answer.savedAt === 'number') return answer;
+      throw answer.error || silent;
+    } catch (error) {
+      throw typeof error.code === 'string' ? error : silent; // no answer, or not JSON
+    } finally {
+      clearTimeout(limit);
+      tried = true;
+    }
+  }
+
+  async function send() {
+    const mine = ++sends;
+    const at = latest.at;
+    try {
+      await ask('{"savedAt":' + at + ',"state":' + latest.text + ',"verses":' + JSON.stringify(Store.chosen()) + '}');
+      if (mine === sends) agree();
+    } catch (error) {
+      if (mine !== sends) return; // a later copy is already on its way
+      if (error.code === 'stale') { met = false; setServer('pending'); } else fail(error);
+    }
+  }
+
+  // Compare the two copies. The newer one wins, but the server's is only taken when the app asked (sync), because the app has to reload after it.
+  async function compare(mayAdopt) {
+    if (locked || replaced) return false;
+    const mine = link.seeded ? 0 : settled || !latest ? (latest || { at: 0 }).at : loadedAt;
+    let theirs;
+    try { theirs = await ask(); } catch (error) { settled = true; fail(error); return false; }
+    if (locked || replaced) return false;
+    if (theirs.savedAt > mine) {
+      if (!mayAdopt) { setServer('pending'); return false; }
+      return adopt(theirs);
+    }
+    settled = met = true;
+    if (!latest || theirs.savedAt === latest.at) agree(); else await send();
+    return false;
+  }
+
+  // Put another record in this one's place, keeping this one under a name of its own. All or nothing.
+  function swap(state, verses, backupKey) {
+    const raw = get(KEY);
+    if (raw !== null && !put(backupKey, raw)) return false;
+    if (!put(KEY, JSON.stringify(state))) return false;
+    if (!Store.restore(verses)) {
+      if (raw !== null) put(KEY, raw); else localStorage.removeItem(KEY);
+      return false;
+    }
+    replaced = true;
+    clearTimeout(timer);
+    return true;
+  }
+
+  function adopt(theirs) {
+    const good = sound(theirs.state) && Store.canRestore(theirs.verses)
+      && swap(Object.assign(theirs.state, { savedAt: theirs.savedAt }), theirs.verses, KEY + '.before-sync');
+    if (good) agree(); else setServer('failed');
+    return good;
+  }
+
+  function flush() {
+    clearTimeout(timer);
+    timer = 0;
+    if (locked || replaced || !latest) return;
+    if (met) send(); else compare(false);
+  }
+  function queue() {
+    if (server === 'off' && tried) return; // nobody there; sync() or coming back online asks again
+    if (server !== 'off') setServer('pending');
+    clearTimeout(timer);
+    timer = setTimeout(flush, SEND_MS);
+    if (document.hidden) flush(); // no time to wait
+  }
+
+  // ---------- signing in and out ----------
+  // Someone signed in here (account.js). Their own record, if the server has one, takes this phone's place, however new this one is.
+  // Says whether this phone will still know who it is after a reload.
+  async function enter(person) {
+    clearTimeout(timer);
+    link.who = person.id;
+    if (person.record) link.seeded = true;
+    keepLink();
+    met = false;
+    await compare(true);
+    replaced = true; // the page is loaded again now, whichever copy won
+    return Object.assign({}, parse(get(LINK_KEY))).who === person.id;
+  }
+  // Signing out: the record is on the server for certain before it leaves this phone. Says whether it went.
+  async function leave(signOut) {
+    clearTimeout(timer);
+    if (locked || !latest) return false;
+    await send();
+    if (server !== 'ok') return false;
+    try { await signOut(); } catch (error) { return false; }
+    replaced = true;
+    try { Object.keys(localStorage).filter((key) => key.startsWith(KEY) || key === LINK_KEY || key === 'stillwaters.verses.v1').forEach((key) => localStorage.removeItem(key)); } catch (error) { /* storage blocked: nothing was kept */ }
+    return true;
+  }
+
+  // ---------- a file ----------
+  function exportText() {
+    const raw = get(KEY);
+    const file = { app: 'stillwaters', v: 1, exportedAt: new Date().toISOString(), state: locked ? null : parse(latest ? latest.text : raw), verses: Store.chosen() };
+    if (locked) file.raw = raw; // unreadable here, but perhaps not to someone who can mend it
+    return JSON.stringify(file, null, 1);
+  }
+
+  function exportFile() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([exportText()], { type: 'application/json' }));
+    a.download = 'stillwaters-' + day() + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+
+  function importText(text) {
+    const file = parse(text);
+    if (!isObject(file) || file.app !== 'stillwaters') return { ok: false, message: 'That is not a Still Waters file.' };
+    if (file.v > 1 || (isObject(file.state) && file.state.v > 1)) return { ok: false, message: 'That file is from a newer version of the app.' };
+    if (!sound(file.state) || !Store.canRestore(file.verses)) return { ok: false, message: 'That file is damaged, so nothing was changed.' };
+    if (!swap(Object.assign(file.state, { savedAt: Date.now(), session: null }), file.verses, KEY + '.before-import')) return { ok: false, message: 'This phone has no room to save it, so nothing was changed.' };
+    locked = false;
+    link.seeded = false; // chosen on purpose, so it stands against the server's copy
+    keepLink();
+    return { ok: true };
+  }
+
+  window.Persist = {
+    load: load,
+    save: save,
+    status: () => ({ saved: saved(), server: server, serverAt: link.at, who: link.who }),
+    exportText: exportText,
+    exportFile: exportFile,
+    importText: importText,
+    sync: () => compare(true).then((adopted) => ({ adopted: adopted })),
+    startOver: startOver,
+    enter: enter,
+    leave: leave,
+  };
+
+  window.addEventListener('stillwaters:verses', tell); // the chosen verses could not be kept, or can be again
+  window.addEventListener('online', () => { tried = false; if (latest) queue(); });
+  window.addEventListener('pagehide', () => { if (timer) flush(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (timer) flush(); } else if (server === 'failed' || server === 'pending') queue();
+  });
+})();

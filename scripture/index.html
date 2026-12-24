@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Still Waters verse memory</title>
+<meta name="claude:search" content="Still Waters is a phone-sized scripture memory app set on a pixel-art lake dock. Each verse of the week is a fish, one of 153 real freshwater species, a few of them rare or legendary: practice it with a flip card, fading words or first letters to land it. A history shows the streak and every day by week, month and year, caught fish grow with study and hang as trophies in a cabin, and verses are chosen for the weeks ahead. The sky follows the real time of day. Also a Bible verse memorization tracker and reviewer.">
+<meta name="theme-color" content="#0b0e24">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preload" href="fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="picker.css">
+<link rel="stylesheet" href="awards.css">
+<link rel="stylesheet" href="settings.css">
+<script src="themes.js"></script>
+</head>
+<body>
+<div id="app">
+  <main id="view" tabindex="-1"></main>
+  <div id="cta"></div>
+  <nav id="nav" aria-label="Screens">
+    <a href="#history" data-nav="history"><img class="px" data-sprite="nav_week" data-scale="2" alt=""><span>History</span></a>
+    <a href="#add" data-nav="add"><img class="px" data-sprite="btn_plus" data-scale="2" alt=""><span>Add</span></a>
+    <a href="#today" data-nav="today"><img class="px" data-sprite="nav_today_big" data-scale="2" alt=""><span>Today</span></a>
+    <a href="#trophies" data-nav="trophies"><img class="px" data-sprite="nav_wall" data-scale="2" alt=""><span>Trophies</span></a>
+    <a href="#awards" data-nav="awards"><img class="px" data-sprite="nav_awards" data-scale="2" alt=""><span>Awards</span></a>
+  </nav>
+  <section id="practice" aria-label="Practice" hidden></section>
+  <div id="sheet" hidden></div>
+</div>
+<script src="sprites.js"></script>
+<script src="fish-palette.js"></script>
+<script src="fish-1.js"></script>
+<script src="fish-2.js"></script>
+<script src="fish-3.js"></script>
+<script src="fish-4.js"></script>
+<script src="fish-5.js"></script>
+<script src="fish-6.js"></script>
+<script src="fish-hd-palette.js"></script>
+<script src="fish-hd-1.js"></script>
+<script src="fish-hd-2.js"></script>
+<script src="fish-hd-3.js"></script>
+<script src="fish-hd-4.js"></script>
+<script src="fish-hd-5.js"></script>
+<script src="fish-hd-6.js"></script>
+<script src="pixel.js"></script>
+<script src="verses.js"></script>
+<script src="usage.js"></script>
+<script src="books.js"></script>
+<script src="store.js"></script>
+<script src="persist.js"></script>
+<script src="picker.js"></script>
+<script src="live.js"></script>
+<script src="scene/scene-data.js"></script>
+<script src="scene-view.js"></script>
+<script src="cabin/cabin-data.js"></script>
+<script src="cabin-view.js"></script>
+<script src="rarity.js"></script>
+<script src="awards.js"></script>
+<script src="awards-view.js"></script>
+<script src="account.js"></script>
+<script src="settings-view.js"></script>
+<script src="exercises.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

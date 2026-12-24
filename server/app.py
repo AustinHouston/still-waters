@@ -1,0 +1,633 @@
+"""Server for the two apps: serves the pages and fetches Bible text for the scripture app.
+
+Run:  python3 server/app.py     then open http://localhost:8770/scripture/
+
+Standard library only, so it runs on any Raspberry Pi that has Python 3, with nothing to install.
+Keys live in server/.env and never reach the app's pages. Verse text and a log of every call to a
+Bible service are kept in server/data.db, which is what the usage screen reads.
+
+Every /api route answers JSON. A failure is { "error": { "code", "message" } }, where code is one of
+bad_ref, no_such_verse, not_in_version, no_key, limit (also "resets": a date), upstream, offline,
+bad_state, too_large and stale (a refused PUT /api/state), bad_message, too_large, busy and full (a refused
+POST /api/message), private (the inbox, asked for by someone else), signin (sign in first), bad_signin, bad_name,
+taken, bad_password, bad_invite and wait (a refused sign-in), not_found (no such route) or server (a fault in this
+file; the details are printed here).
+
+People: until someone makes an account there is one record, kept for whoever comes. The first account made is the owner's and
+takes that record over. From then on everything but signing in and sending a message needs an account, and a new one needs an
+invitation from the owner: a link that works once, for a week. Passwords are kept only as scrypt hashes, sign-ins and invitations as SHA-256.
+
+The app's own record (weeks, days, fish; never Bible text) is copied here by PUT /api/state. Earlier copies stay in the
+record table, so a bad one can be undone by hand: delete that person's newest rows and the one before them is current again.
+
+Messages to the creator (help, bugs, ideas) come in by POST /api/message and wait in the message table. To read them:
+    python3 server/app.py messages
+or the Inbox line in the app's settings, which only this machine gets. To read it on a phone too, put CREATOR_TOKEN=<at least
+16 characters that nobody can guess> in server/.env, restart, and type the same into that line once. Requests that Tailscale or
+another proxy passes on also come from this machine; their forwarding headers and host name give them away, and they need the token.
+"""
+
+import gzip
+import hashlib
+import hmac
+import http.client
+import io
+import json
+import os
+import re
+import secrets
+import sqlite3
+import ssl
+import sys
+import time
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PORT = int(os.environ.get('PORT', 8770))
+APP_FOLDERS = ('/scripture/', '/garden/')  # the only folders served as pages; server/ holds keys and must never be served
+REFRESH_DAYS = 25  # API.Bible asks for stored text to be refreshed at least every 30 days, so fetch again a little early
+API_BIBLE_MONTHLY_CALLS = 5000  # free Starter plan
+API_BIBLE_LICENSED_BIBLES = 3
+STATE_BYTES = 1_000_000  # the largest record accepted; a full year is about a tenth of this
+MESSAGE_KINDS = ('help', 'bug', 'idea')
+MESSAGE_FACTS = ('app', 'screen', 'browser', 'theme', 'tab', 'server', 'error')  # all that is kept of what comes with a bug
+MESSAGE_BYTES, MESSAGE_CHARS, FACT_CHARS = 16_000, 2000, 200
+MESSAGES_HOURLY, MESSAGES_KEPT = 20, 500  # from everyone together: behind a proxy one sender cannot be told from another
+ACCOUNT_BYTES, NAME_CHARS, PASSWORD_CHARS = 2000, 24, (8, 200)
+SIGN_IN_DAYS, INVITE_DAYS = 365, 7
+TRIES_NAME, TRIES_ALL, TRIES_SECONDS = 10, 60, 900  # wrong passwords allowed in a quarter of an hour, for one name and for everyone together
+TOKEN_CHARS = 16  # a shorter CREATOR_TOKEN could be guessed, so it opens nothing
+STATE_COPIES, STATE_DAYS = 10, 30  # what is kept of it: the last copies, and the last one of each of the last days it changed
+ESV_DAILY_CALLS, ESV_HOURLY_CALLS, ESV_STORED_VERSES = 5000, 1000, 500
+
+# The python.org build of Python on a Mac does not know where the system keeps its root certificates, so name the file when it is there.
+# Raspberry Pi OS needs nothing extra. Certificates are still checked either way.
+TLS = ssl.create_default_context()
+if Path('/etc/ssl/cert.pem').exists():
+    TLS.load_verify_locations('/etc/ssl/cert.pem')
+
+settings = dict(line.split('=', 1) for line in (ROOT / 'server' / '.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
+
+# Which service serves each version, and for API.Bible which of its Bibles.
+VERSIONS = {
+    'nlt': {'provider': 'API.Bible', 'bible_id': settings['API_BIBLE_NLT_ID']},
+    'nasb': {'provider': 'API.Bible', 'bible_id': settings['API_BIBLE_NASB_ID']},
+    'esv': {'provider': 'Crossway'},
+}
+KEY_NAMES = {'API.Bible': 'API_BIBLE_KEY', 'Crossway': 'ESV_API_KEY'}
+BIBLES_URL = f'{settings["API_BIBLE_URL"]}/v1/bibles'
+NASB_URL = f'{BIBLES_URL}/{VERSIONS["nasb"]["bible_id"]}'  # the Bible the book list and the verse counts are read from
+ESV_URL = 'https://api.esv.org/v3/passage/text/'
+ESV_OPTIONS = 'include-passage-references=false&include-footnotes=false&include-headings=false&include-short-copyright=false&indent-paragraphs=0&indent-poetry=false'
+
+# Book names as the app writes them -> the three-letter codes API.Bible uses in passage ids.
+BOOK_NAMES = 'Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|1 Samuel|2 Samuel|1 Kings|2 Kings|1 Chronicles|2 Chronicles|Ezra|Nehemiah|Esther|Job|Psalm|Proverbs|Ecclesiastes|Song of Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|1 Corinthians|2 Corinthians|Galatians|Ephesians|Philippians|Colossians|1 Thessalonians|2 Thessalonians|1 Timothy|2 Timothy|Titus|Philemon|Hebrews|James|1 Peter|2 Peter|1 John|2 John|3 John|Jude|Revelation'
+BOOK_CODES = 'GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV'
+BOOK_BY_CODE = dict(zip(BOOK_CODES.split(), BOOK_NAMES.split('|')))
+BOOKS = {name: code for code, name in BOOK_BY_CODE.items()} | {'Psalms': 'PSA', 'Song of Songs': 'SNG'}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS verse_text (ref TEXT, version TEXT, text TEXT, copyright TEXT, fums_token TEXT, fetched_at TEXT, PRIMARY KEY (ref, version));
+CREATE TABLE IF NOT EXISTS passage_text (book TEXT, chapter INTEGER, first INTEGER, last INTEGER, version TEXT, text TEXT, parts TEXT, copyright TEXT, fums_token TEXT, fetched_at TEXT, PRIMARY KEY (book, chapter, first, last, version));
+CREATE TABLE IF NOT EXISTS book (position INTEGER PRIMARY KEY, id TEXT, name TEXT, abbr TEXT, chapters INTEGER);
+CREATE TABLE IF NOT EXISTS chapter_verses (book TEXT, chapter INTEGER, verses INTEGER, PRIMARY KEY (book, chapter));
+CREATE TABLE IF NOT EXISTS api_call (provider TEXT, at TEXT, status INTEGER);
+CREATE TABLE IF NOT EXISTS state_history (saved_at INTEGER PRIMARY KEY, stored_at TEXT, state TEXT, verses TEXT);
+CREATE TABLE IF NOT EXISTS record (person INTEGER, saved_at INTEGER, stored_at TEXT, state TEXT, verses TEXT, PRIMARY KEY (person, saved_at));
+CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE COLLATE NOCASE, salt BLOB, password BLOB, owner INTEGER, made_at TEXT);
+CREATE TABLE IF NOT EXISTS sign_in (token TEXT PRIMARY KEY, person INTEGER, at TEXT);
+CREATE TABLE IF NOT EXISTS invite (code TEXT PRIMARY KEY, person INTEGER, at TEXT);
+CREATE TABLE IF NOT EXISTS message (number INTEGER PRIMARY KEY, id TEXT UNIQUE, kind TEXT, text TEXT, facts TEXT, at TEXT, read INTEGER DEFAULT 0);
+"""
+
+wrong_tries = []  # (when, name) of each wrong password; forgotten at a restart
+
+
+def digest(secret):
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def scrypt(password, salt):
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+
+
+class ApiError(Exception):
+    """A failure the app is told about: an HTTP status, a code it can act on, and a plain message."""
+
+    def __init__(self, status, code, message, **extra):
+        super().__init__(message)
+        self.status = status
+        self.body = {'error': {'code': code, 'message': message, **extra}}
+
+
+def next_month(now):
+    return (now.replace(day=1) + timedelta(days=32)).replace(day=1).date().isoformat()
+
+
+def call(db, provider, url):
+    """Make one request to a Bible service and log it, whether it worked or not, so the usage screen counts every call.
+
+    Returns (200, body) or (404, {}): only the caller knows what a missing passage means. Every other failure is an ApiError.
+    """
+    key = settings[KEY_NAMES[provider]]
+    if not key:
+        raise ApiError(503, 'no_key', f'There is no key for {provider} yet.')
+
+    # The limits are checked before calling, so the app never runs into the service's own refusal.
+    now = datetime.now()
+    tomorrow = (now + timedelta(days=1)).date().isoformat()
+    if provider == 'API.Bible':
+        limits, resets = [('%Y-%m', API_BIBLE_MONTHLY_CALLS, next_month(now))], next_month(now)
+        headers = {'api-key': key}
+    else:
+        limits, resets = [('%Y-%m-%d', ESV_DAILY_CALLS, tomorrow), ('%Y-%m-%dT%H', ESV_HOURLY_CALLS, (now + timedelta(hours=1)).date().isoformat())], tomorrow
+        headers = {'Authorization': f'Token {key}'}
+    for period, limit, period_resets in limits:
+        used = db.execute('SELECT COUNT(*) FROM api_call WHERE provider = ? AND at LIKE ?', (provider, now.strftime(period) + '%')).fetchone()[0]
+        if used >= limit:
+            raise ApiError(429, 'limit', f'{provider} has no calls left.', resets=period_resets)
+
+    request = urllib.request.Request(url, headers=headers | {'User-Agent': 'verse-memory-server/1.0'})
+    try:
+        with urllib.request.urlopen(request, timeout=20, context=TLS) as response:
+            status, raw = response.status, response.read()
+    except urllib.error.HTTPError as error:  # a refused call (bad key, unknown passage, over the limit) still counts and is reported
+        status, raw = error.code, b''
+    except (OSError, http.client.HTTPException) as error:  # no answer at all: no network, no such host, timed out, cut off
+        raise ApiError(502, 'offline', f'Could not reach {provider}.') from error
+    db.execute('INSERT INTO api_call VALUES (?, ?, ?)', (provider, datetime.now().isoformat(timespec='seconds'), status))
+    db.commit()
+
+    if status == 404:
+        return 404, {}
+    if status == 429:
+        raise ApiError(429, 'limit', f'{provider} has no calls left.', resets=resets)
+    if status != 200:
+        raise ApiError(502, 'upstream', f'{provider} answered {status}.')
+    try:
+        return 200, json.loads(raw)
+    except ValueError as error:
+        raise ApiError(502, 'upstream', f'{provider} answered {status}, but not with JSON.') from error
+
+
+def tidy(text):
+    """Verse text on one line: the services' line breaks, indents and paragraph marks taken out, the words untouched."""
+    return ' '.join(text.replace('¶', ' ').split())
+
+
+def leaves(items):
+    """Walk API.Bible's JSON content and yield (verse id, text) for each run of words, and (None, ' ') where a line ends."""
+    for item in items:
+        style = item.get('attrs', {}).get('style')
+        if item.get('name') == 'verse' or style == 'qa':  # a verse number, or an acrostic heading (Psalm 119's Hebrew letters), which is filed under the verse before it
+            continue
+        if item['type'] == 'text':
+            yield item.get('attrs', {}).get('verseId'), item['text']
+        else:
+            yield from leaves(item.get('items', []))
+            if item.get('name') != 'char':
+                yield None, ' '
+
+
+def verse_count(db, book, chapter):
+    """How many verses a chapter has. Asked of API.Bible once per chapter, ever."""
+    row = db.execute('SELECT verses FROM chapter_verses WHERE book = ? AND chapter = ?', (book, chapter)).fetchone()
+    if row:
+        return row[0]
+    status, body = call(db, 'API.Bible', f'{NASB_URL}/chapters/{book}.{chapter}/verses')
+    if status == 404 or not body['data']:
+        raise ApiError(404, 'no_such_verse', f'{BOOK_BY_CODE[book]} has no chapter {chapter}.')
+    verses = int(body['data'][-1]['id'].rsplit('.', 1)[1])  # the last verse's number, which is the count even if a number is skipped on the way
+    db.execute('INSERT OR REPLACE INTO chapter_verses VALUES (?, ?, ?)', (book, chapter, verses))
+    db.commit()
+    return verses
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(ROOT), **kwargs)
+
+    extensions_map = SimpleHTTPRequestHandler.extensions_map | {'.webmanifest': 'application/manifest+json'}
+
+    def send_headers(self, status, kind, body, headers):
+        """Send everything that comes before the body, and return the body as it should be sent: text is gzipped for a browser that takes it."""
+        self.send_response(status)
+        if kind.startswith('text/') or kind.endswith(('javascript', 'json')):
+            self.send_header('Vary', 'Accept-Encoding')
+            if 'gzip' in self.headers.get('Accept-Encoding', ''):
+                body = gzip.compress(body, 6)
+                self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(body)))
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        return body
+
+    def send_head(self):
+        """Pages: only the two app folders are served. The check is on the file the address leads to, so /scripture/../server/ is refused too.
+
+        Every file carries a tag that changes with it, and the browser is told to ask each time: an unchanged file costs one short 304 answer.
+        """
+        place = self.translate_path(self.path)
+        if not place.startswith(tuple(f'{ROOT}{folder}' for folder in APP_FOLDERS)):
+            self.send_error(404)
+            return None
+        file = Path(place, 'index.html') if place.endswith('/') else Path(place)
+        if not file.is_file():
+            return super().send_head()  # its own 404, or the redirect to a folder's address
+        about = file.stat()
+        headers = {'ETag': f'W/"{about.st_mtime_ns:x}-{about.st_size:x}"', 'Cache-Control': 'no-cache'}
+        if headers['ETag'] in self.headers.get('If-None-Match', ''):
+            self.send_response(304)
+            for name, value in headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            return None
+        return io.BytesIO(self.send_headers(200, self.guess_type(str(file)), file.read_bytes(), headers))
+
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        if url.path == '/':
+            self.send_response(302)
+            self.send_header('Location', '/scripture/')
+            self.end_headers()
+            return
+        if not url.path.startswith('/api/'):
+            super().do_GET()
+            return
+
+        self.serve_api(url)
+
+    def do_PUT(self):
+        self.serve_api(urllib.parse.urlparse(self.path))
+
+    do_POST = do_PUT
+
+    def serve_api(self, url):
+        status, self.cookie = 200, None
+        db = sqlite3.connect(ROOT / 'server' / 'data.db')
+        try:
+            db.executescript(SCHEMA)
+            payload = self.answer(db, url.path, dict(urllib.parse.parse_qsl(url.query)))
+        except ApiError as error:
+            status, payload = error.status, error.body
+        except Exception:  # a fault here, or an answer from a service in a shape never seen before: the app still gets JSON, and the details are printed
+            traceback.print_exc()
+            status, payload = 500, {'error': {'code': 'server', 'message': 'The server could not make sense of that.'}}
+        finally:
+            db.close()
+        self.wfile.write(self.send_headers(status, 'application/json', json.dumps(payload).encode(), {'Cache-Control': 'no-store'} | ({'Set-Cookie': self.cookie} if self.cookie else {})))
+
+    def answer(self, db, path, query):
+        """The JSON for one /api address."""
+        now = datetime.now()
+        token = re.search(r'(?:^|; )stillwaters=([\w-]+)', self.headers.get('Cookie', ''))
+        since = (now - timedelta(days=SIGN_IN_DAYS)).isoformat(timespec='seconds')
+        me = token and db.execute('SELECT person.id, name, owner FROM sign_in JOIN person ON person.id = person WHERE token = ? AND at > ?', (digest(token[1]), since)).fetchone()
+        accounts = bool(db.execute('SELECT 1 FROM person').fetchone())
+
+        # /api/me : who is signed in, whether there are accounts here at all, and for the owner everyone who has one
+        # /api/sign-in { name, password } ; /api/join { name, password, code } ; /api/sign-out {} ; /api/invite { person } for the owner: a code for a new friend, or for a new password of that person's
+        if (self.command, path) in (('GET', '/api/me'), ('POST', '/api/sign-in'), ('POST', '/api/join'), ('POST', '/api/sign-out'), ('POST', '/api/invite')):
+            if self.command == 'POST':
+                if self.headers.get_content_type() != 'application/json':  # a form on some other site can post here, but not as JSON
+                    raise ApiError(415, 'bad_signin', 'Send it as JSON.')
+                length = self.headers.get('Content-Length', '')
+                if not re.fullmatch('[0-9]{1,4}', length) or int(length) > ACCOUNT_BYTES:
+                    raise ApiError(413, 'bad_signin', 'That is too long.')
+                try:
+                    body = json.loads(self.rfile.read(int(length)))
+                    name, password, code = (body.get(part, '') for part in ('name', 'password', 'code'))
+                    name, wanted = ' '.join(name.split()), body.get('person')
+                    json.dumps([name, password, code], ensure_ascii=False).encode()  # half of a surrogate pair is not text
+                    good = type(password) is str and type(code) is str and type(wanted) in (int, type(None)) and len(password) <= PASSWORD_CHARS[1]
+                except (ValueError, RecursionError, TypeError, AttributeError):  # not JSON, or not in the shape read here
+                    good = False
+                if not good:
+                    raise ApiError(400, 'bad_signin', 'That is not something this app would send.')
+
+            if path == '/api/invite':
+                if not me or not me[2]:
+                    raise ApiError(403, 'private', 'Only the owner can invite.')
+                if wanted is not None and not db.execute('SELECT 1 FROM person WHERE id = ?', (wanted,)).fetchone():
+                    raise ApiError(404, 'bad_name', 'There is nobody like that.')
+                code = secrets.token_urlsafe(18)
+                db.execute('INSERT INTO invite VALUES (?, ?, ?)', (digest(code), wanted, now.isoformat(timespec='seconds')))
+                db.commit()
+                return {'code': code, 'days': INVITE_DAYS}
+
+            if path == '/api/sign-out':
+                if token:
+                    db.execute('DELETE FROM sign_in WHERE token = ?', (digest(token[1]),))
+                    db.commit()
+                self.cookie = 'stillwaters=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'
+                return {'person': None, 'accounts': accounts}
+
+            if path == '/api/sign-in':
+                wrong_tries[:] = [(at, tried) for at, tried in wrong_tries if at > time.time() - TRIES_SECONDS]
+                if len(wrong_tries) >= TRIES_ALL or sum(tried == name.lower() for at, tried in wrong_tries) >= TRIES_NAME:
+                    raise ApiError(429, 'wait', 'Too many wrong tries. Wait 15 minutes.')
+                wrong_tries.append((time.time(), name.lower()))  # counted before the slow part, so that many at once are counted too
+                row = db.execute('SELECT id, name, owner, salt, password FROM person WHERE name = ?', (name,)).fetchone()
+                right = hmac.compare_digest(scrypt(password, row[3] if row else b'nobody'), row[4] if row else b'')  # as slow for a name that is not there
+                if not right:
+                    raise ApiError(403, 'bad_signin', 'That name and password do not match.')
+                wrong_tries[:] = [(at, tried) for at, tried in wrong_tries if tried != name.lower()]
+                me = row[:3]
+
+            if path == '/api/join':
+                invited = db.execute('SELECT person FROM invite WHERE code = ? AND at > ?', (digest(code), (now - timedelta(days=INVITE_DAYS)).isoformat(timespec='seconds'))).fetchone()
+                if accounts and not invited:
+                    raise ApiError(403, 'bad_invite', 'That invitation was used or is too old. Ask for a new one.')
+                if len(password) < PASSWORD_CHARS[0]:
+                    raise ApiError(400, 'bad_password', f'Use at least {PASSWORD_CHARS[0]} characters.')
+                salt = secrets.token_bytes(16)
+                hashed = scrypt(password, salt)
+                db.execute('BEGIN IMMEDIATE')  # from here on nobody else can use the same invitation, or be first as well
+                if accounts and not db.execute('DELETE FROM invite WHERE code = ?', (digest(code),)).rowcount:
+                    raise ApiError(403, 'bad_invite', 'That invitation was used or is too old. Ask for a new one.')
+                if not accounts and db.execute('SELECT 1 FROM person').fetchone():
+                    raise ApiError(403, 'bad_invite', 'Someone was first. Ask for an invitation.')
+                if accounts and invited[0]:  # a new password: whoever was signed in with the old one is not any more
+                    db.execute('UPDATE person SET salt = ?, password = ? WHERE id = ?', (salt, hashed, invited[0]))
+                    db.execute('DELETE FROM sign_in WHERE person = ?', (invited[0],))
+                    me = db.execute('SELECT id, name, owner FROM person WHERE id = ?', (invited[0],)).fetchone()
+                else:
+                    if not 0 < len(name) <= NAME_CHARS or not name.isprintable():
+                        raise ApiError(400, 'bad_name', f'Use a name of up to {NAME_CHARS} letters.')
+                    if db.execute('SELECT 1 FROM person WHERE name = ?', (name,)).fetchone():
+                        raise ApiError(409, 'taken', 'Someone here has that name already.')
+                    number = db.execute('INSERT INTO person (name, salt, password, owner, made_at) VALUES (?, ?, ?, ?, ?)', (name, salt, hashed, not accounts, now.isoformat(timespec='seconds'))).lastrowid
+                    if not accounts:
+                        db.execute('UPDATE record SET person = ? WHERE person = 0', (number,))  # what was kept here before there were accounts is the owner's
+                    me = (number, name, int(not accounts))
+                accounts = True
+
+            if self.command == 'POST':
+                fresh = secrets.token_urlsafe(32)
+                db.execute('DELETE FROM sign_in WHERE at <= ?', (since,))
+                db.execute('INSERT INTO sign_in VALUES (?, ?, ?)', (digest(fresh), me[0], now.isoformat(timespec='seconds')))
+                db.commit()
+                secure = '; Secure' if self.headers.get('X-Forwarded-Proto') == 'https' else ''
+                self.cookie = f'stillwaters={fresh}; Path=/; Max-Age={SIGN_IN_DAYS * 86400}; HttpOnly; SameSite=Strict{secure}'
+            people = db.execute('SELECT id, name FROM person ORDER BY id').fetchall() if me and me[2] else []
+            has = bool(me and db.execute('SELECT 1 FROM record WHERE person = ?', (me[0],)).fetchone())
+            return {'person': me and {'id': me[0], 'name': me[1], 'owner': bool(me[2]), 'record': has}, 'accounts': accounts, 'people': [{'id': number, 'name': friend} for number, friend in people]}
+
+        if accounts and not me and (self.command, path) != ('POST', '/api/message') and path != '/api/messages':
+            raise ApiError(401, 'signin', 'Sign in first.')
+
+        # /api/message : a message to the creator, { id, kind, text, facts }. The phone makes up the id, so one sent twice because the answer got lost is kept once.
+        # /api/messages : all of them, newest first, for the creator only. A POST of { "read": [numbers] } marks those as read.
+        if (self.command, path) in (('POST', '/api/message'), ('POST', '/api/messages'), ('GET', '/api/messages')):
+            if path == '/api/messages':
+                # Asked on this machine itself: from its own address, under its own name, and passed on by nobody. Anything else needs the token.
+                name = re.sub(r':[0-9]+$', '', self.headers.get('Host', ''))
+                passed_on = any(header.lower().startswith(('x-forwarded', 'x-real-ip', 'forwarded', 'via', 'tailscale-', 'cf-')) for header in self.headers)
+                here = self.client_address[0] == '127.0.0.1' and name in ('localhost', '127.0.0.1') and not passed_on
+                token = settings.get('CREATOR_TOKEN', '').strip()
+                known = len(token) >= TOKEN_CHARS and hmac.compare_digest(token.encode(), self.headers.get('X-Creator-Token', '').encode())
+                if not here and not known and not (me and me[2]):
+                    raise ApiError(403, 'private', 'Only the creator can read these.', token=len(token) >= TOKEN_CHARS)
+            body = {}
+            if self.command == 'POST':
+                if self.headers.get_content_type() != 'application/json':  # a form on some other site can post here, but not as JSON
+                    raise ApiError(415, 'bad_message', 'Send it as JSON.')
+                length = self.headers.get('Content-Length', '')
+                if not re.fullmatch('[0-9]{1,12}', length):
+                    raise ApiError(411, 'bad_message', 'Say how long the message is.')
+                if int(length) > MESSAGE_BYTES:
+                    raise ApiError(413, 'too_large', 'That message is too long.')
+                try:
+                    body = json.loads(self.rfile.read(int(length)))
+                    if path == '/api/message':
+                        facts = {fact: body['facts'][fact] for fact in MESSAGE_FACTS if fact in body['facts']}
+                        good = bool(re.fullmatch('[a-z0-9]{8,40}', body['id'])) and body['kind'] in MESSAGE_KINDS and 0 < len(body['text'].strip()) <= MESSAGE_CHARS
+                        good = good and all(type(value) is str and len(value) <= FACT_CHARS for value in facts.values())
+                        json.dumps([body['text'], facts], ensure_ascii=False).encode()  # half of a surrogate pair is not text, and could not be stored
+                    else:
+                        good = len(body['read']) <= MESSAGES_KEPT and all(type(number) is int and 0 < number < 2**53 for number in body['read'])
+                except (ValueError, RecursionError, KeyError, TypeError, AttributeError):  # not JSON, or not in the shape read here
+                    good = False
+                if not good:
+                    raise ApiError(400, 'bad_message', 'That is not a message this app would send.')
+
+            if path == '/api/message':
+                if db.execute('SELECT 1 FROM message WHERE id = ?', (body['id'],)).fetchone():
+                    return {'ok': True}
+                # When there is no room the oldest message already read makes way; an unread one never does. One statement each, so that messages arriving together are all counted.
+                db.execute('DELETE FROM message WHERE number IN (SELECT number FROM message WHERE read ORDER BY number LIMIT (SELECT MAX(0, COUNT(*) + 1 - ?) FROM message))', (MESSAGES_KEPT,))
+                stored = db.execute("""INSERT OR IGNORE INTO message (id, kind, text, facts, at) SELECT ?, ?, ?, ?, ?
+                    WHERE (SELECT COUNT(*) FROM message WHERE at > ?) < ? AND (SELECT COUNT(*) FROM message) < ?""", (body['id'], body['kind'], body['text'].strip(), json.dumps(({'from': f'from {me[1]}'} if me else {}) | facts), now.isoformat(timespec='seconds'), (now - timedelta(hours=1)).isoformat(timespec='seconds'), MESSAGES_HOURLY, MESSAGES_KEPT)).rowcount
+                db.commit()
+                if not stored and db.execute('SELECT COUNT(*) FROM message').fetchone()[0] >= MESSAGES_KEPT:
+                    raise ApiError(429, 'full', 'The inbox is full.')
+                if not stored and not db.execute('SELECT 1 FROM message WHERE id = ?', (body['id'],)).fetchone():
+                    raise ApiError(429, 'busy', 'Too many messages this hour.')
+                return {'ok': True}
+
+            db.executemany('UPDATE message SET read = 1 WHERE number = ?', [(number,) for number in body.get('read', [])])
+            db.commit()
+            rows = db.execute('SELECT number, kind, text, facts, at, read FROM message ORDER BY number DESC').fetchall()
+            return {'messages': [{'number': number, 'kind': kind, 'text': text, 'facts': json.loads(facts), 'at': at, 'read': bool(read)} for number, kind, text, facts, at, read in rows]}
+
+        if self.command == 'POST':
+            raise ApiError(404, 'not_found', 'Nothing can be sent to that address.')
+
+        # /api/state : the newest copy of the app's record. A PUT with the same body stores a newer one.
+        # Asked with ?who=<the person the phone takes itself to be>, so that a page left open while someone else signed in cannot write over their record.
+        if path == '/api/state':
+            person = me[0] if me else 0
+            if query.get('who', '0') != str(person):
+                raise ApiError(401, 'signin', 'Someone else is signed in.')
+            if self.command == 'PUT':
+                length = self.headers.get('Content-Length', '')
+                if not re.fullmatch('[0-9]{1,12}', length):
+                    raise ApiError(411, 'bad_state', 'Say how long the record is.')
+                if int(length) > STATE_BYTES:
+                    raise ApiError(413, 'too_large', 'That record is too large.')
+                # The body comes from outside, so its shape is checked before anything is stored. The chosen verses may hold references only: no Bible text can end up in here.
+                try:
+                    copy = json.loads(self.rfile.read(int(length)))
+                    state, verses = copy['state'], copy['verses']
+                    places = [*verses['added'], verses['last'] or {}]
+                    good = type(copy['savedAt']) is int and 0 < copy['savedAt'] < 2**53 and state['v'] == 1 and isinstance(state['weeks'], dict) and isinstance(state['days'], dict)
+                    good = good and verses.keys() == {'added', 'last'} and all(place.keys() <= {'id', 'book', 'chapter', 'first', 'last'} and len(json.dumps(place)) < 200 for place in places)
+                except (ValueError, RecursionError, KeyError, TypeError, AttributeError):  # not JSON, or not in the shape read here
+                    good = False
+                if not good:
+                    raise ApiError(400, 'bad_state', 'That is not a record this app would send.')
+                row = (person, copy['savedAt'], now.isoformat(timespec='seconds'), json.dumps(copy['state']), json.dumps(copy['verses']))
+                # One statement, so that two copies arriving together cannot pass each other.
+                stored = db.execute('INSERT OR REPLACE INTO record SELECT ?, ?, ?, ?, ? WHERE ? >= (SELECT COALESCE(MAX(saved_at), 0) FROM record WHERE person = ?)', (*row, copy['savedAt'], person)).rowcount
+                if not stored:
+                    raise ApiError(409, 'stale', 'A newer record is stored here already.')
+                db.execute("""DELETE FROM record WHERE person = :who AND saved_at NOT IN (SELECT saved_at FROM record WHERE person = :who ORDER BY saved_at DESC LIMIT :copies)
+                    AND saved_at NOT IN (SELECT MAX(saved_at) FROM record WHERE person = :who GROUP BY date(stored_at) ORDER BY 1 DESC LIMIT :days)""", {'who': person, 'copies': STATE_COPIES, 'days': STATE_DAYS})
+                db.commit()
+            row = db.execute('SELECT saved_at, state, verses FROM record WHERE person = ? ORDER BY saved_at DESC LIMIT 1', (person,)).fetchone() or (0, 'null', 'null')
+            return {'savedAt': row[0], 'state': json.loads(row[1]), 'verses': json.loads(row[2])}
+
+        if self.command == 'PUT':
+            raise ApiError(404, 'not_found', 'Nothing can be stored at that address.')
+
+        # /api/bibles?find=NLT : the English Bibles this key can use, to look up the ids that go in server/.env
+        if path == '/api/bibles':
+            status, body = call(db, 'API.Bible', f'{BIBLES_URL}?language=eng')
+            wanted = query.get('find', '').lower()
+            return {'status': status, 'bibles': [{'id': b['id'], 'abbreviation': b['abbreviation'], 'name': b['name']} for b in body.get('data', []) if wanted in (b['abbreviation'] + ' ' + b['name']).lower()]}
+
+        # /api/books : the 66 books in order, with how many chapters each has. One call, ever.
+        if path == '/api/books':
+            rows = db.execute('SELECT id, name, abbr, chapters FROM book ORDER BY position').fetchall()
+            if not rows:
+                status, body = call(db, 'API.Bible', f'{NASB_URL}/books?include-chapters=true')
+                rows = [(b['id'], b['name'], b['abbreviation'], sum(c['number'].isdigit() for c in b['chapters'])) for b in body['data']]  # each book also lists a chapter called "intro"
+                db.executemany('INSERT OR REPLACE INTO book VALUES (?, ?, ?, ?, ?)', [(position, *row) for position, row in enumerate(rows)])
+                db.commit()
+            return [{'id': book, 'name': name, 'abbr': abbr, 'chapters': chapters} for book, name, abbr, chapters in rows]
+
+        # /api/chapter?book=ROM&chapter=8 : how many verses the chapter has
+        if path == '/api/chapter':
+            book, chapter = query.get('book', '').upper(), query.get('chapter', '')
+            if book not in BOOK_BY_CODE or not re.fullmatch('[1-9][0-9]{0,2}', chapter):
+                raise ApiError(400, 'bad_ref', 'Ask for a book code and a chapter number, such as book=ROM&chapter=8.')
+            return {'book': book, 'chapter': int(chapter), 'verses': verse_count(db, book, int(chapter))}
+
+        # /api/passage?book=ROM&chapter=8&first=28&last=30&version=nlt : stored text, whole and verse by verse, fetched first if missing or due for its refresh
+        if path == '/api/passage':
+            book, version = query.get('book', '').upper(), query.get('version', '').lower()
+            numbers = [query.get('chapter', ''), query.get('first', ''), query.get('last') or query.get('first', '')]
+            if book not in BOOK_BY_CODE or version not in VERSIONS or not all(re.fullmatch('[1-9][0-9]{0,2}', number) for number in numbers):
+                raise ApiError(400, 'bad_ref', 'Ask for a passage such as book=ROM&chapter=8&first=28&last=30&version=nlt.')
+            chapter, first, last = map(int, numbers)
+            if first > last:
+                raise ApiError(400, 'bad_ref', 'The first verse comes after the last one.')
+            ref = f'{BOOK_BY_CODE[book]} {chapter}:{first}' + (f'-{last}' if last > first else '')
+            provider, place = VERSIONS[version]['provider'], (book, chapter, first, last, version)
+            row = db.execute('SELECT text, parts, copyright, fums_token, fetched_at FROM passage_text WHERE book = ? AND chapter = ? AND first = ? AND last = ? AND version = ?', place).fetchone()
+            if not row or (provider == 'API.Bible' and datetime.fromisoformat(row[4]) < now - timedelta(days=REFRESH_DAYS)):
+                try:
+                    if not settings[KEY_NAMES[provider]]:
+                        raise ApiError(503, 'no_key', f'There is no key for {provider} yet.')
+                    if last > verse_count(db, book, chapter):
+                        raise ApiError(404, 'no_such_verse', f'{BOOK_BY_CODE[book]} {chapter} has {verse_count(db, book, chapter)} verses.')
+
+                    # Both branches end with found = [(verse number, text), ...] in reading order. A verse number of None marks words that belong to no single verse.
+                    if provider == 'API.Bible':
+                        # Asked for as JSON, where every run of words names its verse, rather than as text with [28] markers in it.
+                        options = 'content-type=json&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=true'
+                        status, body = call(db, provider, f'{BIBLES_URL}/{VERSIONS[version]["bible_id"]}/passages/{book}.{chapter}.{first}-{book}.{chapter}.{last}?{options}')
+                        found = []
+                        for verse_id, words in leaves(body['data']['content'] if status == 200 else []):
+                            match = re.fullmatch(rf'{book}\.{chapter}\.([0-9]+)', verse_id or '')
+                            number = int(match[1]) if match else None  # verses printed as one ("20-21" in the NLT's Numbers 1) have an id of another form
+                            if found and (not words.strip() or found[-1][0] == number):
+                                found[-1] = (found[-1][0], found[-1][1] + words)
+                            elif words.strip():
+                                found.append((number, words))
+                        notice, token = (body['data']['copyright'], body['meta']['fumsToken']) if status == 200 else ('', '')
+                    else:
+                        status, body = call(db, provider, f'{ESV_URL}?q={urllib.parse.quote(ref)}&include-verse-numbers=true&include-first-verse-numbers=true&{ESV_OPTIONS}')
+                        pieces = re.split(r'\[([0-9]+)\]', ''.join(body.get('passages', [])))  # [words before the first number, number, words, number, words, ...]
+                        found = [(None, pieces[0])] * bool(pieces[0].strip()) + [(int(number), words) for number, words in zip(pieces[1::2], pieces[2::2])]
+                        notice, token = 'ESV', ''
+                    if not found:
+                        raise ApiError(404, 'not_in_version', f'The {version.upper()} does not have {ref}.')
+
+                    parts = [{'n': number, 'text': tidy(words)} for number, words in found]
+                    text = ' '.join(part['text'] for part in parts)
+                    order = [part['n'] for part in parts]
+                    if None in order or order != sorted(set(order)) or order[0] < first or order[-1] > last:  # not a clean run of verses: keep it whole rather than guess
+                        parts = [{'n': first, 'text': text}]
+                    row = (text, json.dumps(parts), ' '.join(notice.split()), token, now.isoformat(timespec='seconds'))
+                    db.execute('INSERT OR REPLACE INTO passage_text VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (*place, *row))
+                    db.commit()
+                except ApiError:
+                    if not row:  # a refresh that fails keeps the stored text
+                        raise
+            return {'ref': ref, 'version': version, 'text': row[0], 'parts': json.loads(row[1]), 'copyright': row[2], 'fumsToken': row[3], 'fetchedAt': row[4]}
+
+        # /api/verse?ref=John 3:16&version=nlt : the same for a reference as the app writes it, as one string
+        if path == '/api/verse':
+            ref, version = query.get('ref', ''), query.get('version', '').lower()
+            match = re.fullmatch(r'(.+?) ([1-9][0-9]{0,2}):([1-9][0-9]{0,2})(?:-([1-9][0-9]{0,2}))?', ref)
+            if not match or match[1] not in BOOKS or version not in VERSIONS or int(match[4] or match[3]) < int(match[3]):
+                raise ApiError(400, 'bad_ref', 'Ask for a verse such as ref=John 3:16&version=nlt.')
+            row = db.execute('SELECT text, copyright, fums_token, fetched_at FROM verse_text WHERE ref = ? AND version = ?', (ref, version)).fetchone()
+            provider = VERSIONS[version]['provider']
+            if not row or (provider == 'API.Bible' and datetime.fromisoformat(row[3]) < now - timedelta(days=REFRESH_DAYS)):
+                try:
+                    if provider == 'API.Bible':
+                        book, (chapter, first, last) = BOOKS[match[1]], match.groups()[1:]
+                        options = 'content-type=text&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=false'
+                        status, body = call(db, provider, f'{BIBLES_URL}/{VERSIONS[version]["bible_id"]}/passages/{book}.{chapter}.{first}-{book}.{chapter}.{last or first}?{options}')
+                        fetched = status == 200 and (body['data']['content'], body['data']['copyright'], body['meta']['fumsToken'])
+                    else:
+                        status, body = call(db, provider, f'{ESV_URL}?q={urllib.parse.quote(ref)}&include-verse-numbers=false&include-first-verse-numbers=false&{ESV_OPTIONS}')
+                        fetched = bool(body.get('passages')) and (body['passages'][0], 'ESV', '')
+                    if not fetched:
+                        raise ApiError(404, 'not_in_version', f'The {version.upper()} does not have {ref}.')
+                    row = (tidy(fetched[0]), ' '.join(fetched[1].split()), fetched[2], now.isoformat(timespec='seconds'))
+                    db.execute('INSERT OR REPLACE INTO verse_text VALUES (?, ?, ?, ?, ?, ?)', (ref, version, *row))
+                    db.commit()
+                except ApiError:
+                    if not row:
+                        raise
+            return {'ref': ref, 'version': version, 'text': row[0], 'copyright': row[1], 'fumsToken': row[2], 'fetchedAt': row[3]}
+
+        # /api/usage : calls against each limit, in the shape scripture/usage.js describes
+        if path == '/api/usage':
+            days = [(now - timedelta(days=back)).date().isoformat() for back in range(29, -1, -1)]
+            providers = []
+            for name, versions in (('API.Bible', ['NLT', 'NASB']), ('Crossway', ['ESV'])):
+                calls = db.execute('SELECT at, status FROM api_call WHERE provider = ? ORDER BY at', (name,)).fetchall()
+                times = [at for at, status in calls]
+                last = calls and {'time': calls[-1][0], 'ok': calls[-1][1] == 200, 'code': calls[-1][1]}
+                if name == 'API.Bible':
+                    oldest = db.execute("SELECT MIN(fetched_at) FROM (SELECT version, fetched_at FROM verse_text UNION ALL SELECT version, fetched_at FROM passage_text) WHERE version IN ('nlt', 'nasb')").fetchone()[0]
+                    meters = [
+                        {'key': 'month', 'label': 'this month', 'used': sum(at.startswith(now.strftime('%Y-%m')) for at in times), 'limit': API_BIBLE_MONTHLY_CALLS, 'resets': next_month(now)},
+                        {'key': 'age', 'label': 'oldest copy', 'used': (now - datetime.fromisoformat(oldest)).days if oldest else 0, 'limit': 30, 'unit': 'days'},
+                        {'key': 'bibles', 'label': 'Bibles', 'used': 2, 'limit': API_BIBLE_LICENSED_BIBLES, 'unit': 'Bibles'},
+                    ]
+                else:
+                    meters = [
+                        {'key': 'day', 'label': 'today', 'used': sum(at.startswith(now.strftime('%Y-%m-%d')) for at in times), 'limit': ESV_DAILY_CALLS},
+                        {'key': 'hour', 'label': 'this hour', 'used': sum(at.startswith(now.strftime('%Y-%m-%dT%H')) for at in times), 'limit': ESV_HOURLY_CALLS},
+                        {'key': 'stored', 'label': 'stored', 'used': db.execute("SELECT (SELECT COUNT(*) FROM verse_text WHERE version = 'esv') + (SELECT COALESCE(SUM(last - first + 1), 0) FROM passage_text WHERE version = 'esv')").fetchone()[0], 'limit': ESV_STORED_VERSES, 'unit': 'verses'},
+                    ]
+                providers.append({'name': name, 'versions': versions, 'key': bool(settings[KEY_NAMES[name]]), 'lastCall': last or None, 'meters': meters, 'daily': [sum(at.startswith(day) for at in times) for day in days]})
+            return {'providers': providers}
+
+        raise ApiError(404, 'not_found', 'There is no such address.')
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # a first visit asks for some 30 files at once, and the usual 5 waiting places would drop some of them
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['messages']:
+        db = sqlite3.connect(ROOT / 'server' / 'data.db')
+        db.executescript(SCHEMA)
+        for number, kind, text, facts, at, read in db.execute('SELECT number, kind, text, facts, at, read FROM message ORDER BY number').fetchall():
+            shown = '\n'.join([f'{"" if read else "NEW  "}{at.replace("T", " ")}  {kind}', *text.splitlines(), *(f'  {fact}: {value}' for fact, value in json.loads(facts).items())])
+            print(''.join(letter for letter in shown if letter == '\n' or letter.isprintable()) + '\n')  # what strangers write must not be able to steer this terminal
+            db.execute('UPDATE message SET read = 1 WHERE number = ?', (number,))
+        db.commit()
+        print(f'{db.execute("SELECT COUNT(*) FROM message").fetchone()[0]} messages')
+    else:
+        db = sqlite3.connect(ROOT / 'server' / 'data.db')
+        db.executescript(SCHEMA)
+        db.execute('INSERT INTO record SELECT 0, * FROM state_history WHERE NOT EXISTS (SELECT 1 FROM record)')  # from before there were people
+        db.commit()
+        db.close()
+        Server(('127.0.0.1', PORT), Handler).serve_forever()

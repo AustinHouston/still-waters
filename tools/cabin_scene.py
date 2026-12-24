@@ -1,0 +1,793 @@
+"""Paint the cabin: a quiet room lit by its own fire, where the trophy fish hang.
+
+Usage: python3 tools/cabin_scene.py
+
+Writes into scripture/cabin/:
+  ceiling.png    the roof, its rafters and the shadow it drops on the wall; hangs from the top of the screen
+  wall.png       log wall, repeats upward for ever; the zone that stretches with the screen
+  room-0..3.png  the hearth scene with a stretch of wall over it, once for each breath of the firelight; stands on the bottom of the screen
+  fire.png       four frames of flame side by side
+  item-*.png     the things he can win for the room, one picture each (frames side by side), and thumbs.png with all of them alone
+  cabin.json and cabin-data.js  where everything goes
+scripture/cabin-test.html shows the result at any size.
+
+The art direction is DOCK-ART-NOTES.md. Every pixel is a material and a form: how far that spot turns to or from the light, in steps of the
+material's ramp. The firelight is a field that is added to the form, so one number picks the colour, and the ramps run from cool violet
+shadow to warm amber: light changes the hue as well as the value. Every random choice comes from a fixed seed.
+"""
+
+import json
+import math
+import random
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+W = 240  # art pixels: the app is at most 480 CSS px wide, at 2 CSS px each
+SAFE = (26, 214)  # the columns a 375-wide phone shows; a 320-wide one shows 40 to 200, and nothing that matters stands outside those
+LOGS = (20, 18, 19, 21, 18, 20, 19, 18)  # heights of the logs in one repeat of the wall
+TILE = sum(LOGS)
+BAND = 149  # from the highest thing on the mantel down to the bottom edge
+H = TILE + BAND
+FLOOR = H - 62  # first row of the floor
+CEILING, SHADOW = 72, 16  # rows of roof, and of the shadow under it
+OUT = Path(__file__).parent.parent / 'scripture' / 'cabin'
+
+HEARTH = (101, 173, FLOOR - 63)  # the stone surround: first and last column, top row
+FIRE_X = 137
+MOUTH = (22, 34)  # half the width of the fireplace opening, and its height
+WINDOW = (50, FLOOR - 76, 32, 42)  # the glass: x, y, width, height
+VANISH = (FIRE_X, FLOOR - 74)  # floorboards run to this point
+
+# ---------- colour ----------
+
+RAMPS = {  # from deep shadow to full firelight
+    'log': ('#1c1826', '#282031', '#362a38', '#46363d', '#5a4441', '#765140', '#9a693f', '#c28c4a'),
+    'roof': ('#13111b', '#191621', '#211c2a', '#2c2430', '#3b2e35', '#50403b', '#6d5040', '#8f6641'),
+    'stone': ('#201f2c', '#2c2a38', '#3a3643', '#4c4449', '#645451', '#846b59', '#aa8760', '#d6ae74'),
+    'floor': ('#1a1622', '#251d2a', '#33262f', '#473334', '#624339', '#875a3b', '#b47c43', '#e0a958'),
+    'wood': ('#1d1721', '#2b2029', '#3f2c2d', '#593d32', '#7a5238', '#a07043', '#ca9856', '#f0c980'),
+    'cloth': ('#161d2a', '#1e2a38', '#2a3b48', '#3b5058', '#566a66', '#7f856f', '#b0a376', '#dcc88d'),
+    'wool': ('#2a2432', '#3f3540', '#5a4a50', '#7a655f', '#9d8470', '#c0a583', '#dfc79c', '#f6e6bf'),
+    'red': ('#22172a', '#341e2f', '#4b2834', '#653539', '#84473e', '#a86045', '#ca8451', '#e6b06c'),
+    'brass': ('#241c26', '#3a2b2c', '#5a4230', '#805f36', '#a9803d', '#cfa34a', '#f0cb6c', '#fff0b4'),
+    'leaf': ('#141c22', '#1b2929', '#273b32', '#37523b', '#506e45', '#789252', '#a9b665', '#dcd98a'),
+    'blue': ('#171a2e', '#1f2743', '#2b3a5e', '#3c527b', '#567098', '#7e94aa', '#b0b7b0', '#ddd5b2'),
+    'fur': ('#241a24', '#38252a', '#55362d', '#784c31', '#a06637', '#c98744', '#ecb064', '#ffdc9a'),
+    'grey': ('#1f1d28', '#2e2b38', '#44414d', '#615d66', '#827d80', '#a59e98', '#cabfac', '#f0e4c6'),
+    'crystal': ('#20263a', '#2c354b', '#3d4960', '#546378', '#74858f', '#9ba7a4', '#c9ccb8', '#f0ead0'),
+    'ember': ('#e07a2c',) * 8, 'amber': ('#fbb549',) * 8, 'white': ('#fff0bd',) * 8, 'spark': ('#d8f07a',) * 8,
+    'soot': ('#100d16', '#171019', '#22141b', '#331a1d', '#4c241f', '#6d3221', '#984a27', '#c96b30'),
+}
+FLAME = {'o': '#b83f1c', 'f': '#e76f24', 'y': '#fbad3e', 'w': '#ffe39a'}  # outside to core
+BREATH = (1, 1.05, 1.015, 0.96)  # the light's reach in each of the four breaths
+
+
+def rgb(colour):
+    """'#rrggbb' as an (r, g, b) tuple."""
+    return tuple(int(colour[i : i + 2], 16) for i in (1, 3, 5))
+
+
+def shade(material, level):
+    """The ramp's colour at a level from 0 to 7, in half steps."""
+    level = max(0, min(14, round(level * 2)))
+    low, high = rgb(RAMPS[material][level // 2]), rgb(RAMPS[material][(level + 1) // 2])
+    return tuple((a + b) // 2 for a, b in zip(low, high)) + (255,)
+
+
+# ---------- drawing helpers: a layer is a dictionary from (x, y) to (material, form) ----------
+
+
+def block(layer, x0, y0, x1, y1, material, form=0):
+    """Fill a rectangle, both corners included."""
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            layer[x, y] = (material, form)
+
+
+def shape(layer, points, material, form=0):
+    """Fill a polygon."""
+    mask = Image.new('1', (W, H))
+    ImageDraw.Draw(mask).polygon([(round(x), round(y)) for x, y in points], fill=1)
+    x0, y0, x1, y1 = mask.getbbox()
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            if mask.getpixel((x, y)):
+                layer[x, y] = (material, form)
+
+
+def oval(layer, cx, cy, rx, ry, material, form=0):
+    """Fill an ellipse."""
+    for y in range(math.floor(cy - ry), math.ceil(cy + ry) + 1):
+        for x in range(math.floor(cx - rx), math.ceil(cx + rx) + 1):
+            if ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1:
+                layer[x, y] = (material, form)
+
+
+def line(layer, points, material, form=0):
+    """A line one pixel wide through the points."""
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        steps = max(1, round(max(abs(x1 - x0), abs(y1 - y0))))
+        for i in range(steps + 1):
+            layer[round(x0 + (x1 - x0) * i / steps), round(y0 + (y1 - y0) * i / steps)] = (material, form)
+
+
+def brick(layer, corner, ahead, aside, a, s, h, material, forms, lean=0):
+    """A box in the room, seen a little from above: a, s and h are its extents ahead, aside and upward from the corner on the floor, and
+    `ahead` and `aside` are what one step in those directions is on the screen. forms: its top, its ahead or back face, its side face."""
+    spot = lambda i, j, k: (corner[0] + (i + lean * k) * ahead[0] + j * aside[0], corner[1] + (i + lean * k) * ahead[1] + j * aside[1] - k)
+    end = a[1] if ahead[1] > 0 else a[0]  # the faces that turn toward us are the ones further down the screen
+    shape(layer, [spot(i, s[1], k) for i, k in ((a[0], h[0]), (a[1], h[0]), (a[1], h[1]), (a[0], h[1]))], material, forms[2])
+    shape(layer, [spot(end, j, k) for j, k in ((s[0], h[0]), (s[1], h[0]), (s[1], h[1]), (s[0], h[1]))], material, forms[1])
+    shape(layer, [spot(i, j, h[1]) for i, j in ((a[0], s[0]), (a[1], s[0]), (a[1], s[1]), (a[0], s[1]))], material, forms[0])
+
+
+def soften(layer, passes=2):
+    """Round every outward corner of a layer by a pixel or two."""
+    for _ in range(passes):
+        for x, y in [(x, y) for x, y in layer if sum((x + dx, y + dy) in layer for dx in (-1, 0, 1) for dy in (-1, 0, 1)) < 6]:
+            del layer[x, y]
+
+
+def stand(layer, toward, rim=1.6, name=None):
+    """Put a piece of furniture into the room. Its edge on the side toward the fire (-1 left, 1 right) catches the light."""
+    covers.setdefault(name, set()).update(layer)
+    for (x, y), (material, form) in layer.items():
+        edge = (x + toward, y) not in layer or (x + toward, y - 1) not in layer
+        if 0 <= x < W and 0 <= y < H:
+            room[x, y] = (material, form + (rim if edge else 0))
+            cast.pop((x, y), None)
+
+
+def shadow(points, depth=1):
+    """A shadow lying on the floor."""
+    area = {}
+    shape(area, points, 'floor')
+    for x, y in area:
+        if y > FLOOR:
+            cast[x, y] = max(cast.get((x, y), 0), depth)
+
+
+# ---------- the wall: broad logs, seamless from top to bottom ----------
+
+rng = random.Random(11)
+wall = {}
+top = 0
+for height in LOGS:
+    # The light comes from the fire below, so each log is brightest on its belly and falls into shadow under the log above it.
+    x = 0
+    while x < W:
+        run = rng.randint(18, 52)
+        a, b = 4 + rng.randint(0, 1), height - 7 + rng.randint(-1, 1)
+        for column in range(x, min(x + run, W)):
+            for d in range(height):
+                wall[column, top + d] = ('log', -1.5 if d == 0 else -0.5 if d < a else 0 if d < b else 0.5 if d < height - 2 else 0 if d < height - 1 else -0.5)
+        x += run
+    for _ in range(3):  # drying checks: hairlines along the grain
+        x, y, length = rng.randint(0, W - 40), top + rng.randint(5, height - 5), rng.randint(8, 34)
+        line(wall, ((x, y), (x + length, y)), 'log', -0.5)
+    top += height
+
+room = {(x, y): wall[x, y % TILE] for y in range(H) for x in range(W)}
+cast = {}
+covers = {}  # the spots each piece of furniture covers: what is won for the room can stand behind it
+
+# ---------- the floor: boards running away from us ----------
+
+block(room, 0, FLOOR - 4, W - 1, FLOOR - 1, 'wood', -0.5)  # the baseboard
+block(room, 0, FLOOR - 4, W - 1, FLOOR - 4, 'wood', 0.5)
+rng = random.Random(4)
+tones = [rng.choice((-0.5, 0, 0, 0.5)) for _ in range(80)]
+ends = [rng.uniform(4, 60) for _ in range(80)]
+for y in range(FLOOR, H):
+    depth = (y - VANISH[1]) / (FLOOR - VANISH[1])
+    for x in range(W):
+        across = (x - VANISH[0]) / depth / 13 + 40
+        near = (across % 1) * 13 * depth
+        board = int(across)
+        room[x, y] = ('floor', -1 if near < 1 or abs((y - FLOOR) - ends[board]) < 0.5 else tones[board] if y - FLOOR < ends[board] else tones[board + 1] if board < 79 else 0)
+block(room, 0, FLOOR, W - 1, FLOOR, 'floor', -1.5)
+for _ in range(34):  # the polish of the boards gives the fire back in short dashes, as the lake does the moon
+    y = FLOOR + 9 + int(rng.random() ** 1.5 * 40)
+    x = round(FIRE_X + rng.gauss(0, 9 + (y - FLOOR) * 0.3))
+    line(room, ((x, y), (x + rng.randint(2, 7), y)), 'floor', 1.5)
+
+# ---------- the window ----------
+
+wx, wy, ww, wh = WINDOW
+block(room, wx - 3, wy - 3, wx + ww + 2, wy + wh + 2, 'wood', 0.5)
+block(room, wx - 3, wy - 4, wx + ww + 2, wy - 4, 'wood', 1)
+block(room, wx + ww + 2, wy - 3, wx + ww + 2, wy + wh, 'wood', 1.5)
+block(room, wx - 1, wy - 1, wx + ww, wy + wh, 'wood', -1)
+block(room, wx, wy, wx + ww - 1, wy + wh - 1, 'glass')
+block(room, wx + ww // 2 - 1, wy, wx + ww // 2, wy + wh - 1, 'wood', 0)
+block(room, wx, wy + 19, wx + ww - 1, wy + 20, 'wood', 0)
+block(room, wx - 5, wy + wh + 1, wx + ww + 4, wy + wh + 1, 'wood', 1.5)
+block(room, wx - 5, wy + wh + 2, wx + ww + 4, wy + wh + 3, 'wood', 0)
+block(room, wx - 4, wy + wh + 4, wx + ww + 3, wy + wh + 5, 'log', -1.5)
+
+# ---------- the fireplace ----------
+
+# Fieldstones: cells round scattered centres, wider than tall, with a joint between them.
+rng = random.Random(6)
+centres = []
+for r in range(9):
+    x = HEARTH[0] - 6 + rng.randint(0, 8)
+    while x < HEARTH[1] + 12:
+        centres.append((x, HEARTH[2] + 4 + r * 8.5 + rng.uniform(-1.6, 1.6), rng.choice((-0.5, 0, 0, 0.5))))
+        x += rng.randint(11, 18)
+stones = {}
+for y in range(HEARTH[2], FLOOR + 1):
+    for x in range(HEARTH[0] - 1, HEARTH[1] + 2):
+        near = sorted((math.hypot((x - cx) * 0.62, y - cy), form) for cx, cy, form in centres)
+        stones[x, y] = (near[0][1], near[1][0] - near[0][0])
+for y in range(HEARTH[2], FLOOR):
+    for x in range(HEARTH[0], HEARTH[1] + 1):
+        form, inside = stones[x, y]
+        room[x, y] = ('stone', -1.5 if inside < 0.9 else form + 0.5 if stones[x, y + 1][1] < 0.9 else form - 0.5 if y > HEARTH[2] and stones[x, y - 1][1] < 0.9 else form)
+    room[HEARTH[0] - 1, y] = room[HEARTH[0] - 2, y] = room[HEARTH[1] + 1, y] = room[HEARTH[1] + 2, y] = ('log', -1.5)
+
+# The opening is a round arch on straight sides, with a ring of narrow stones round its head.
+half, tall = MOUTH
+crown = FLOOR - tall
+for y in range(crown - 8, FLOOR):
+    for x in range(FIRE_X - half - 7, FIRE_X + half + 8):
+        dx, dy = x - FIRE_X, y - crown - 17
+        reach = math.hypot(dx / half, dy / 17) if dy < 0 else abs(dx) / half
+        if reach <= 1:
+            deep = math.hypot(dx / 20, (y - FLOOR + 2) / 27)
+            room[x, y] = ('soot', -2.5 if deep > 1.15 else -1.5 if deep > 0.95 else -0.5 if deep > 0.7 else 0.5)
+        elif dy < 0 and math.hypot(dx / (half + 7), dy / 24) <= 1:
+            turn = math.degrees(math.atan2(-dy, dx)) / 15
+            room[x, y] = ('stone', -1.5 if turn % 1 < 0.14 else (0.5, 0, 0.5)[int(turn) % 3])
+
+# Mantel: one hewn beam. The fire lights its underside; what stands on it is nearly a silhouette.
+left, right, shelf = HEARTH[0] - 6, HEARTH[1] + 6, HEARTH[2] - 7
+block(room, left, shelf, right, shelf + 6, 'wood', 0)
+block(room, left, shelf, right, shelf, 'wood', 1)
+block(room, left, shelf + 5, right, shelf + 6, 'wood', 0.5)
+line(room, ((left + 14, shelf + 3), (left + 40, shelf + 3)), 'wood', -0.5)
+line(room, ((right - 30, shelf + 2), (right - 9, shelf + 2)), 'wood', -0.5)
+block(room, left + 2, shelf + 7, right - 2, shelf + 8, 'stone', -2)
+for x in (left + 9, right - 12):  # two corbels
+    block(room, x, shelf + 7, x + 3, shelf + 12, 'wood', 0)
+    block(room, x, shelf + 12, x + 2, shelf + 13, 'wood', -0.5)
+
+# Three books and a carved duck in the middle of it. Both ends are kept free for what he wins.
+for x, high, material in ((124, 8, 'red'), (127, 7, 'cloth'), (130, 9, 'wool')):
+    block(room, x, shelf - high, x + 1 + (material == 'cloth'), shelf - 1, material, 0.5)
+    block(room, x, shelf - high, x, shelf - 1, material, -0.5)
+duck = {}
+block(duck, 137, shelf - 3, 146, shelf - 1, 'wood', 1)
+block(duck, 135, shelf - 4, 138, shelf - 3, 'wood', 1)
+block(duck, 144, shelf - 7, 146, shelf - 3, 'cloth', 0.5)
+block(duck, 147, shelf - 6, 148, shelf - 6, 'wool', 1)
+stand(duck, -1, 0.5)
+
+# The hearth slab, and the logs in the fire on their bed of embers.
+block(room, HEARTH[0] - 7, FLOOR, HEARTH[1] + 7, FLOOR + 4, 'stone', 0.5)
+block(room, HEARTH[0] - 7, FLOOR + 5, HEARTH[1] + 7, FLOOR + 7, 'stone', -1)
+block(room, HEARTH[0] - 7, FLOOR + 5, HEARTH[1] + 7, FLOOR + 5, 'stone', 1)
+block(room, HEARTH[0] - 6, FLOOR + 8, HEARTH[1] + 6, FLOOR + 8, 'floor', -2.5)
+for x in (115, 143, 164):
+    line(room, ((x, FLOOR), (x - 1, FLOOR + 4), (x - 1, FLOOR + 7)), 'stone', -1)
+block(room, FIRE_X - 16, FLOOR - 2, FIRE_X + 16, FLOOR - 1, 'soot', 1.5)
+for x in range(FIRE_X - 15, FIRE_X + 16, 4):
+    room[x, FLOOR - 2] = ('soot', 2.5)
+for x0, y0, x1, y1 in ((-17, -4, 15, -6), (-14, -8, 12, -3), (-9, -4, 16, -9)):
+    for d in range(3):
+        line(room, ((FIRE_X + x0, FLOOR + y0 + d), (FIRE_X + x1, FLOOR + y1 + d)), 'soot', 0.5 if d == 0 else -2)
+
+# ---------- the furniture ----------
+
+# A rod leaning between the window and the hearth.
+line(room, ((88, FLOOR - 2), (89, FLOOR - 26), (90, FLOOR - 46), (91, FLOOR - 62)), 'wood', 1)
+block(room, 87, FLOOR - 13, 89, FLOOR - 2, 'wood', 0.5)
+block(room, 89, FLOOR - 16, 90, FLOOR - 14, 'stone', 1)
+
+# The far chair, turned half to us, the fire on its open side.
+AHEAD, ASIDE = (-0.8, 0.27), (0.78, 0.26)
+at = (177, FLOOR + 8)
+shadow([(157, FLOOR + 17), (163, FLOOR + 23), (184, FLOOR + 30), (222, FLOOR + 28), (226, FLOOR + 17), (200, FLOOR + 12), (176, FLOOR + 9)], 2)
+legs, chair = {}, {}
+for a, s in ((1, 1), (23, 2), (2, 25), (23, 25)):
+    brick(legs, at, AHEAD, ASIDE, (a, a + 2), (s, s + 2), (0, 9), 'wood', (-1, -1.5, -2))  # dark against the bright boards
+brick(chair, at, AHEAD, ASIDE, (0, 6), (0, 28), (7, 47), 'cloth', (1, 0, -1.5), -0.12)
+brick(chair, at, AHEAD, ASIDE, (4, 26), (0, 5), (7, 26), 'cloth', (1.5, 0.5, -0.5))
+brick(chair, at, AHEAD, ASIDE, (4, 25), (5, 23), (7, 14), 'cloth', (0.5, -1, -1))
+brick(chair, at, AHEAD, ASIDE, (5, 25), (5, 23), (14, 18), 'cloth', (1, 0, -1))
+brick(chair, at, AHEAD, ASIDE, (4, 26), (23, 28), (7, 26), 'cloth', (1, 0, -1.5))
+soften(chair)
+stand(legs, -1, 1, 'far')
+stand(chair, -1, 0.5, 'far')
+pillow = {}
+brick(pillow, at, AHEAD, ASIDE, (7, 10), (8, 21), (18, 30), 'red', (1, 0.5, -1), -0.2)
+soften(pillow)
+stand(pillow, -1, 0.5, 'far')
+
+# The small round table: a mug, and a book left open.
+x, y = 107, FLOOR + 14
+shadow([(98, y + 21), (108, y + 20), (97, y + 30), (79, y + 33)], 1)
+table = {}
+block(table, x - 1, y, x + 1, y + 18, 'wood', -0.5)
+block(table, x + 1, y, x + 1, y + 18, 'wood', 1)
+for tip in (-9, 9):
+    line(table, ((x, y + 17), (x + tip // 2, y + 18), (x + tip, y + 22)), 'wood', 0)
+    line(table, ((x, y + 18), (x + tip // 2, y + 19), (x + tip, y + 23)), 'wood', -1)
+line(table, ((x, y + 17), (x + 1, y + 24)), 'wood', 0)
+oval(table, x, y + 1.5, 14, 4, 'wood', -1)
+oval(table, x, y, 14, 4, 'wood', 1)
+stand(table, 1, 1, 'table')
+mug, book = {}, {}  # they are pictures of their own, so that a lamp or a teapot can take the place of one of them
+block(mug, x - 8, y - 6, x - 4, y, 'cloth', 1)
+block(mug, x - 4, y - 6, x - 4, y, 'cloth', 1.5)
+line(mug, ((x - 9, y - 5), (x - 10, y - 4), (x - 10, y - 3), (x - 9, y - 2)), 'cloth', 0.5)
+shape(book, ((x - 2, y + 2), (x + 11, y + 2), (x + 10, y - 2), (x, y - 2)), 'red', -0.5)
+shape(book, ((x - 2, y + 1), (x + 4, y + 1), (x + 4, y - 3), (x, y - 3)), 'wool', 0.5)
+shape(book, ((x + 5, y + 1), (x + 11, y + 1), (x + 10, y - 3), (x + 5, y - 3)), 'wool', 1.5)
+line(book, ((x + 1, y - 1), (x + 3, y - 1)), 'wool', -0.5)
+line(book, ((x + 7, y - 1), (x + 9, y - 1)), 'wool', 0.5)
+top_x, top_y = x, y
+
+# The near chair, seen from behind: the dark mass at the edge of the picture, its rim lit.
+AHEAD, ASIDE = (0.8, -0.27), (0.78, 0.26)
+at = (46, H - 18)
+shadow([(42, H - 18), (72, H - 8), (90, H - 16), (60, H - 5), (30, H - 6), (14, H - 14)], 1)
+legs, chair = {}, {}
+for a, s in ((28, 1), (2, 2), (27, 31), (2, 31)):
+    brick(legs, at, AHEAD, ASIDE, (a, a + 2), (s, s + 2), (0, 10), 'wood', (0, -1, 0))
+brick(chair, at, AHEAD, ASIDE, (4, 31), (0, 6), (8, 30), 'cloth', (0.5, -1, 0))
+brick(chair, at, AHEAD, ASIDE, (4, 32), (6, 28), (8, 21), 'cloth', (0.5, -1, 0))
+brick(chair, at, AHEAD, ASIDE, (3, 31), (28, 34), (8, 30), 'cloth', (1, -1.5, -0.5))
+brick(chair, at, AHEAD, ASIDE, (0, 7), (0, 34), (8, 57), 'cloth', (0.5, -1.5, -0.5), -0.1)
+soften(chair)
+for u in (9, 17, 25):  # the seams of its back
+    for v in range(14, 52):
+        chair[round(at[0] - 0.8 - v * 0.08 + u * 0.78), round(at[1] + 0.27 + v * 0.027 + u * 0.26 - v)] = ('cloth', -2)
+stand(legs, 1, 1, 'near')
+stand(chair, 1, 1.5, 'near')
+near_at = at
+# ---------- the firelight, and the pictures ----------
+
+# The light falls off in flat steps whose edges wander: a small offset, held in runs along each pair of rows.
+rng = random.Random(9)
+waver = {}
+for y in range(0, TILE, 2):
+    x = 0
+    while x < W:
+        run, amount = rng.randint(5, 24), rng.uniform(-0.15, 0.15)
+        for column in range(x, x + run):
+            waver[column, y] = waver[column, y + 1] = amount
+        x += run
+
+
+def light(x, y, reach, rough=1):
+    """The level the firelight adds at a spot. With reach 0 only what hangs along the whole wall is left."""
+    level = 1.75 + 0.55 * math.exp(-(((x - FIRE_X + 8) / 74) ** 2))
+    if reach:
+        down = y - FLOOR + 6
+        level += (4.6 if down > 0 else 4) * max(0, 1 - math.hypot((x - FIRE_X) / 116, down / (70 if down > 0 else 158)) / reach) ** 1.4
+    return level + waver[x, y % TILE] * rough
+
+
+def paint(cells, tall, reach):
+    """Colour a layer by the fire."""
+    picture = Image.new('RGBA', (W, tall))
+    for (x, y), (material, form) in cells.items():
+        if material != 'glass' and 0 <= x < W and 0 <= y < tall:
+            picture.putpixel((x, y), shade(material, light(x, y, reach, material in ('log', 'roof', 'floor')) + form - cast.get((x, y), 0) * bool(reach)))
+    return picture
+
+
+OUT.mkdir(exist_ok=True)
+paint(wall, TILE, 0).save(OUT / 'wall.png', optimize=True)
+
+# Beyond the window: two lines of hills and a thread of lake, all of them only a dark film over the sky the app puts behind.
+rng = random.Random(8)
+film = {}
+for x in range(ww):
+    ridge = 24 - round(4 * math.sin(x / 9 + 0.6) + 2 * math.sin(x / 4))
+    pines = 32 - round(2.5 * math.sin(x / 5 + 1)) - (rng.choice((0, 1, 1, 2)) if x % 5 else rng.choice((2, 3, 5)))
+    for y in range(wh):
+        film[wx + x, wy + y] = (24, 26, 52, 205 if y >= pines and y < 36 else 120 if y >= 36 else 100 if y >= ridge else 34)
+for i, reach in enumerate(BREATH):
+    picture = paint(room, H, reach)
+    for spot, colour in film.items():
+        if room[spot][0] == 'glass':
+            picture.putpixel(spot, colour)
+    picture.save(OUT / f'room-{i}.png', optimize=True)
+
+# ---------- the roof ----------
+
+# Boards across, rafters coming toward us, and one long beam where the roof meets the wall. The fire barely reaches it.
+roof = {}
+block(roof, 0, 0, W - 1, CEILING - 1, 'roof', -1)
+y, gap = CEILING - 9, 6
+while y > 0:
+    block(roof, 0, y, W - 1, y, 'roof', -1.75)
+    y, gap = y - gap, gap + 3
+for x in (20, 76, 132, 188, 244):
+    # Each rafter shows its underside and the flank that faces the middle of the room; it widens as it comes toward us.
+    slant, inner = (x - 120) / 80, -1 if x > 120 else 1
+    far = lambda side: (x + side * 1.9 + slant * CEILING * 0.9, 0)
+    shape(roof, [(x - 5, CEILING), (x + 5, CEILING), far(5), far(-5)], 'roof', 0.5)
+    shape(roof, [(x + inner * 2, CEILING), (x + inner * 5, CEILING), far(inner * 5), far(inner * 2)], 'roof', 1.5)
+    line(roof, ((x + inner * 2, CEILING), far(inner * 2)), 'roof', 2)
+    line(roof, ((x - inner * 6, CEILING), (far(-inner * 5)[0] - inner, 0)), 'roof', -2)
+block(roof, 0, CEILING - 9, W - 1, CEILING - 1, 'roof', 1)
+block(roof, 0, CEILING - 10, W - 1, CEILING - 10, 'roof', -2)
+block(roof, 0, CEILING - 3, W - 1, CEILING - 2, 'roof', 2)
+block(roof, 0, CEILING - 1, W - 1, CEILING - 1, 'roof', -1.5)
+picture = paint({spot: cell for spot, cell in roof.items() if spot[1] < CEILING}, CEILING + SHADOW, 0)
+for y in range(SHADOW):
+    for x in range(W):
+        picture.putpixel((x, CEILING + y), (22, 18, 32, max(0, 150 - 38 * int((y + waver[x, y] * 14) / 3.6)) if y < SHADOW - 1 else 0))
+picture.save(OUT / 'ceiling.png', optimize=True)
+
+# ---------- the flames ----------
+
+# A few tongues, each a leaning spindle that sways and stretches once round the loop, drawn four times from outer tone to core; two sparks above.
+FW, FH = 37, 32
+fire = Image.new('RGBA', (FW * 4, FH))
+TONGUES = ((18, 24, 6.2, 0), (10, 17, 4.6, 2.1), (26, 19, 4.8, 4.2), (4, 9, 2.8, 1), (32, 10, 3, 3.3))  # column, height, half width, where in the loop it starts
+for frame in range(4):
+    beat = frame * math.pi / 2
+    for tone, size in (('o', 1), ('f', 0.8), ('y', 0.54), ('w', 0.29)):
+        for cx, height, girth, start in TONGUES:
+            tall = height * size * (1 + 0.13 * math.sin(beat + start))
+            for d in range(round(tall)):
+                t = d / tall
+                half = girth * size * (1 - t) ** 0.8 * (0.9 + 1.4 * t * (1 - t))
+                sway = 2.4 * t * math.sin(beat + start + t * 3)
+                for x in range(round(cx + sway - half), round(cx + sway + half) + 1):
+                    if 0 <= x < FW:
+                        fire.putpixel((frame * FW + x, FH - 1 - d), rgb(FLAME[tone]) + (255,))
+    for x, y in ((12 + frame, 9 - 2 * frame), (24 - frame % 2, 8 - (2 * frame + 3) % 8)):
+        fire.putpixel((frame * FW + x, max(0, y)), rgb(FLAME['y']) + (255,))
+fire.save(OUT / 'fire.png', optimize=True)
+
+# ---------- what he can win for the room ----------
+
+# Ten places, one thing in each at a time: rug, mantel_l, mantel_r, table, hearth, floor, wall, window, chair, ceiling. Small things are
+# written out pixel by pixel; the letters are materials and how far they turn to the light.
+KEY = {
+    'D': ('wood', -1.5), 'd': ('wood', -0.5), 'w': ('wood', 0.5), 'W': ('wood', 1.5), 'b': ('brass', -1), 'y': ('brass', 0.5), 'Y': ('brass', 2),
+    'r': ('red', -0.5), 'R': ('red', 1.5), 't': ('cloth', -0.5), 'T': ('cloth', 1), 'c': ('wool', -0.5), 'C': ('wool', 1), 'l': ('leaf', -0.5), 'L': ('leaf', 1), 'j': ('leaf', 2),
+    'u': ('blue', -0.5), 'U': ('blue', 1), 'V': ('blue', 2), 's': ('stone', 0), 'k': ('soot', -1.5), 'g': ('fur', -1), 'G': ('fur', 0), 'O': ('fur', 1.5), 'z': ('grey', -1.5), 'a': ('grey', 0), 'A': ('grey', 1.5), 'q': ('crystal', 0), 'Q': ('crystal', 1.5),
+    '*': ('white', 0), '+': ('amber', 0), '-': ('ember', 0), '!': ('spark', 0),
+}
+
+
+def written(rows, x, y):
+    """A layer from written pixels, its top-left corner at (x, y)."""
+    return {(x + i, y + j): KEY[tone] for j, row in enumerate(rows) for i, tone in enumerate(row) if tone != '.'}
+
+
+def rug(kind, cx, cy, rx, ry):
+    """A rug on the floor: red with one pale line, braided in rings of many colours, or a blue woven one with fringed ends."""
+    layer = {}
+    for y in range(round(cy - ry), round(cy + ry) + 1):
+        for x in range(round(cx - rx * 1.1), round(cx + rx * 1.1) + 1):
+            if kind == 'blue':
+                v = (y - cy) / ry
+                u = (x - cx) / (rx * (1 + 0.1 * v))
+                if abs(u) > 1:
+                    continue
+                stripe = abs(u)
+                diamond = abs(abs(u) - 0.3) * 3.4 + abs(v) * 0.9
+                layer[x, y] = ('wool', 0 if y % 2 else -1) if stripe > 0.95 else ('blue', -1) if stripe > 0.86 else ('wool', 0) if stripe > 0.81 else ('red', 0) if stripe > 0.75 else ('wool', 0) if diamond < 0.24 else ('blue', 1) if diamond < 0.62 else ('blue', -0.5) if abs(v) > 0.84 else ('blue', 0)
+                continue
+            reach = math.hypot((x - cx) / rx, (y - cy) / ry)
+            if reach > 1:
+                continue
+            if kind == 'red':
+                layer[x, y] = ('red', -1) if reach > 0.94 else ('red', 0.5) if reach > 0.82 else ('wool', -1) if reach > 0.74 else ('red', -0.5) if reach > 0.66 else ('red', 0)
+            else:  # the braid: every ring a cord, its strands a shade apart
+                ring = int(reach * (8 if rx > 30 else 6))
+                strand = int(math.atan2((y - cy) / ry, (x - cx) / rx) * (ring + 1) * (3 if rx > 30 else 1.5)) % 2
+                layer[x, y] = ((('wool', -1.5), ('red', -0.5), ('wool', -1), ('blue', -0.5), ('leaf', -0.5), ('wool', -1), ('red', -0.5), ('blue', -1))[ring % 8][0], (-1.5, -0.5, -1, -0.5, -0.5, -1, -0.5, -1)[ring % 8] + strand * 0.5)
+    return layer
+
+
+def guitar(x, foot, s):
+    """Leaning back against the wall, its neck to the right."""
+    layer = {}
+    lean = lambda up: x + up * 0.16
+    for up in range(round(17 * s), round(37 * s)):
+        block(layer, round(lean(up)) - 1, foot - up, round(lean(up)) + 1, foot - up, 'wood', -1.5 if up % 4 else 0)
+    block(layer, round(lean(37 * s)) - 2, foot - round(42 * s), round(lean(37 * s)) + 2, foot - round(37 * s), 'wood', -0.5)
+    for side in (-3, 3):
+        for up in (38.5, 40.5):
+            layer[round(lean(37 * s)) + side, foot - round(up * s)] = ('brass', 1.5)
+    for grow, form in ((1, -1.5), (0, 1.5)):
+        oval(layer, lean(8 * s), foot - 8.5 * s, 7.6 * s + grow, 7.6 * s + grow, 'fur', form)
+        oval(layer, lean(18 * s), foot - 18 * s, 5.4 * s + grow, 5.4 * s + grow, 'fur', form)
+    oval(layer, lean(14 * s), foot - 14 * s, 2.4 * s, 2.4 * s, 'soot', -1)
+    block(layer, round(lean(5 * s)) - 3, foot - round(5 * s), round(lean(5 * s)) + 3, foot - round(5 * s), 'wood', -1)
+    line(layer, ((lean(6 * s), foot - 6 * s), (lean(36 * s), foot - 36 * s)), 'wool', 0.5)
+    return layer
+
+
+def fern(x, foot, s):
+    """A fern in a clay pot."""
+    layer = {}
+    for k, (reach, rise) in enumerate(((-13, 8), (13, 9), (-11, 15), (11, 16), (-8, 20), (8, 19), (-3, 23), (4, 23), (-14, 3), (14, 4))):
+        for i in range(25):
+            t = i / 24
+            px, py = x + reach * s * t, foot - 10 * s - rise * s * math.sin(t * 2.75) * 1.05
+            tone = ('leaf', (0, 1, -0.5, 1.5, 0.5)[k % 5] + (0.5 if t > 0.6 else -0.5))
+            layer[round(px), round(py)] = tone
+            if i % 2 and 0.15 < t < 0.95:
+                layer[round(px), round(py) - 1] = tone
+                layer[round(px), round(py) + 1] = ('leaf', tone[1] - 1)
+    shape(layer, ((x - 6 * s, foot - 9 * s), (x + 6 * s, foot - 9 * s), (x + 4 * s, foot), (x - 4 * s, foot)), 'red', 0)
+    block(layer, round(x + 2 * s), round(foot - 8 * s), round(x + 4 * s), foot - 1, 'red', 1)
+    block(layer, round(x - 7 * s), round(foot - 11 * s), round(x + 7 * s), round(foot - 9 * s), 'red', 1)
+    return layer
+
+
+def gramophone(x, foot, s):
+    """A brass horn over a wooden box."""
+    layer = {}
+    block(layer, round(x - 9 * s), round(foot - 9 * s), round(x + 9 * s), foot, 'wood', 0)
+    block(layer, round(x - 10 * s), round(foot - 10 * s), round(x + 10 * s), round(foot - 9 * s), 'wood', 1.5)
+    block(layer, round(x - 10 * s), foot - 1, round(x + 10 * s), foot, 'wood', -0.5)
+    block(layer, round(x - 6 * s), round(foot - 6 * s), round(x + 6 * s), round(foot - 3 * s), 'wood', -1)
+    oval(layer, x - 1, foot - 11 * s, 7 * s, 1.6 * s, 'soot', -1)
+    line(layer, ((x + 7 * s, foot - 10 * s), (x + 9 * s, foot - 15 * s), (x + 7 * s, foot - 18 * s)), 'brass', 1)
+    shape(layer, ((x + 8 * s, foot - 19 * s), (x + 6 * s, foot - 16 * s), (x - 8 * s, foot - 17 * s), (x - 1 * s, foot - 33 * s)), 'brass', 0)
+    shape(layer, ((x + 8 * s, foot - 19 * s), (x + 7 * s, foot - 18 * s), (x - 5 * s, foot - 23 * s), (x - 1 * s, foot - 33 * s)), 'brass', 1)
+    for grow, material, form in ((0, 'brass', 2), (-1.4, 'brass', 0), (-3, 'brass', -1), (-5, 'soot', -0.5)):  # the open mouth, turned to us
+        for dy in range(-12, 13):
+            for dx in range(-12, 13):
+                u, v = dx * 0.86 + dy * 0.5, dy * 0.86 - dx * 0.5
+                if (u / (6 * s + grow * 0.8)) ** 2 + (v / (9 * s + grow)) ** 2 <= 1 and 6 * s + grow * 0.8 > 0.5:
+                    layer[round(x - 5 * s + dx), round(foot - 25 * s + dy)] = (material, form)
+    return layer
+
+
+def lake_map(x, y, w, h):
+    """An old chart of the lake in a frame."""
+    layer = {}
+    block(layer, x, y, x + w - 1, y + h - 1, 'wood', 1)
+    block(layer, x + w - 1, y + 1, x + w - 1, y + h - 1, 'wood', -0.5)
+    block(layer, x, y + h - 1, x + w - 1, y + h - 1, 'wood', -0.5)
+    block(layer, x + 2, y + 2, x + w - 3, y + h - 3, 'wool', 0.5)
+    for j in range(h - 6):
+        t = j / (h - 7)
+        middle, half = x + w * (0.42 + 0.16 * math.sin(t * 5)), (w - 8) * 0.5 * math.sin(math.pi * min(1, t * 1.02 + 0.06)) ** 0.7
+        for i in range(round(middle - half), round(middle + half) + 1):
+            if x + 2 < i < x + w - 3:
+                layer[i, y + 3 + j] = ('blue', 0.5 if i > middle - half + 1 else -0.5)
+    layer[round(x + w * 0.5), round(y + h * 0.45)] = layer[round(x + w * 0.5) + 1, round(y + h * 0.45)] = ('leaf', 0)  # an island
+    layer[x + w - 5, y + h - 6] = layer[x + w - 4, y + h - 5] = layer[x + w - 4, y + h - 7] = layer[x + w - 6, y + h - 5] = layer[x + w - 6, y + h - 7] = ('red', 1.5)
+    layer[x + 4, y + 4] = layer[x + 4, y + 5] = layer[x + 3, y + 5] = layer[x + 5, y + 5] = ('wood', -0.5)
+    return layer
+
+
+def snowshoes(x, y, s):
+    """A pair, hung by their toes: bent wood, a net of gut, a long tail."""
+    layer = {}
+    for side in (-1, 1):
+        cx = round(x + side * 4.7 * s)
+        for j in range(round(35 * s)):
+            t = j / (35 * s)
+            half = 4.4 * s * (math.sqrt(max(0.1, 1 - ((t - 0.3) / 0.3) ** 2)) if t < 0.3 else math.cos((t - 0.3) / 0.46 * math.pi / 2) ** 0.8 if t < 0.74 else 0)
+            left, right = round(cx - half), round(cx + half)
+            for i in range(left, right + 1):
+                layer[i, y + j] = ('wood', 1.5 if i == right else 0.5) if i in (left, right) or j == 0 else ('wood', 0.5) if j in (round(8 * s), round(17 * s)) else ('wool', -1) if (i - cx + j) % 4 == 0 or (i - cx - j) % 4 == 0 else ('log', -1.5)
+        block(layer, cx - 2, y + round(12 * s), cx + 2, y + round(12 * s) + 1, 'red', 0.5)
+    return layer
+
+
+def oars(x, y, s):
+    """Two oars standing against the wall, blades up, leaning a little apart."""
+    layer = {}
+    for side in (-1, 1):
+        for j in range(round(40 * s)):
+            t = j / (40 * s)
+            cx = round(x + side * (6 - 3.2 * t) * s)
+            half = (1 if j == 0 else 2 if j < 13 * s else 1 if j < 15 * s else 0)
+            for i in range(cx - half, cx + half + 1):
+                layer[i, y + j] = ('red', 0.5) if t < 0.1 else ('wool', 0) if t < 0.14 else ('wood', 0 if i == cx and half else 1.5 if i > cx else 1)
+            if not half:
+                layer[cx + 1, y + j] = ('wood', -0.5)
+            if 0.62 < t < 0.68 or t > 0.93:
+                block(layer, cx - 1, y + j, cx + 1, y + j, 'brass' if t < 0.7 else 'wood', 0)
+    return layer
+
+
+def curtains(x, y, w, h):
+    """A pair on a brass rod, tied back low."""
+    layer = {}
+    folds = (0.5, 1, 0, -1, 0, 1, 0, -1, 0.5, 0)
+    for j in range(h):
+        t = j / (h - 1)
+        wide = w * (0.36 - 0.17 * math.sin(math.pi * min(1, t / 0.72) / 2) ** 2) if t < 0.72 else w * (0.19 + 0.09 * (t - 0.72) / 0.28)
+        for i in range(round(wide)):
+            form = folds[int(i / wide * 8)] - (0.5 if t > 0.76 else 0)
+            tone = ('wool', 0.5) if 0.69 < t < 0.75 else ('red', form)
+            layer[x + i, y + 2 + j] = tone
+            layer[x + w - 1 - i, y + 2 + j] = (tone[0], tone[1] + 0.5)
+    block(layer, x - 1, y, x + w, y + 1, 'brass', 0)
+    block(layer, x - 1, y, x + w, y, 'brass', 1.5)
+    for end in (x - 2, x + w + 1):
+        block(layer, end, y - 1, end, y + 2, 'brass', 1.5)
+    return layer
+
+
+def stained_glass(x, y, w, h):
+    """A gold fish under a low sun: coloured glass that lets the sky through, with lead between the colours."""
+    def colour(i, j):
+        u, v = (i + 0.5) / w, (j + 0.5) / h
+        body = ((u - 0.46) / 0.3) ** 2 + ((v - 0.62) / 0.115) ** 2
+        if body < 1:
+            return 'gold' if v < 0.62 else 'cream'
+        if 0.72 < u < 0.94 and abs(v - 0.62) < (u - 0.70) * 0.55:
+            return 'red'
+        if math.hypot((u - 0.66) * w / h, v - 0.24) < 0.14:
+            return 'cream'
+        if v < 0.44:
+            return ('rose', 'gold', 'rose', 'plum')[int((math.atan2(v - 0.5, u - 0.62) + 3.2) * 1.9) % 4]
+        return ('teal', 'blue')[int(v * 9 + math.sin(u * 7) * 0.7) % 2]
+    layer = {}
+    for j in range(h):
+        for i in range(w):
+            here = colour(i, j)
+            lead = i + 1 < w and colour(i + 1, j) != here or j + 1 < h and colour(i, j + 1) != here
+            layer[x + i, y + j] = ('stain', 'lead' if lead else here)
+    layer[x + round(w * 0.27), y + round(h * 0.6)] = ('stain', 'lead')  # its eye
+    return layer
+
+
+STAIN = {'gold': (240, 178, 72, 205), 'cream': (250, 226, 160, 200), 'red': (196, 78, 58, 205), 'rose': (206, 112, 96, 190), 'plum': (120, 74, 122, 195), 'teal': (62, 140, 132, 195), 'blue': (58, 98, 160, 200), 'lead': (28, 24, 36, 255)}
+
+
+def wreath(cx, cy, r):
+    """Fir and berries, with a red bow."""
+    layer = {}
+    chance = random.Random(3)
+    for y in range(cy - r - 1, cy + r + 2):
+        for x in range(cx - r - 1, cx + r + 2):
+            far = math.hypot(x - cx, y - cy)
+            if r * 0.52 < far + chance.uniform(-0.7, 0.7) < r + 0.3:
+                layer[x, y] = ('leaf', chance.choice((-0.5, 0, 0.5, 1)) + (0.5 if y > cy else 0))
+    for turn in range(0, 360, 45):
+        layer[round(cx + math.cos(math.radians(turn + 20)) * r * 0.78), round(cy + math.sin(math.radians(turn + 20)) * r * 0.78)] = ('red', 2.5)
+    layer.update(written(('RR...RR', 'RrR.RrR', '.RRrRR.', '..RrR..', '.RR.RR.', '.R...R.'), cx - 3, cy + round(r * 0.6)))
+    return layer
+
+
+STAR = ('....*....', '....*....', '...*+*...', '*******+*', '.*+***+*.', '..*+*+*..', '..*****..', '.**+.+**.', '.*.....*.')
+
+
+def stars(spots, foot):
+    """Paper stars on threads from the rafters: (column, rows above the foot)."""
+    layer = {}
+    for x, up in spots:
+        block(layer, x + 4, 0, x + 4, foot - up, 'roof', 1.5)
+        layer.update(written(STAR, x, foot - up))
+    return layer
+
+
+def quilt(corner, ahead, aside, a, s, h, lean):
+    """Patchwork thrown over the back of a chair."""
+    layer = {}
+    patches = (('wool', 0), ('red', 0), ('blue', 0.5), ('fur', 0), ('leaf', 0.5))
+    for row in range(h[0], h[1], 5):
+        for column in range(s[0], s[1], 5):
+            material, form = patches[(row // 5 * 2 + column // 5) % 5]
+            brick(layer, corner, ahead, aside, a, (column, column + 5), (row, min(h[1], row + 5)), material, (form + 0.5, form - 1.5, form - 0.5), lean)
+    for (x, y) in [spot for spot in layer if (spot[0], spot[1] + 1) not in layer and spot[0] % 2]:
+        layer[x, y + 1] = ('wool', -1)
+    return layer
+
+
+shelf_l = lambda rows: written(rows, 107 - len(rows[0]) // 2, shelf - len(rows))
+shelf_r = lambda rows: written(rows, 164 - len(rows[0]) // 2, shelf - len(rows))
+
+CLOCK = ('.....wWw.....', '...wwWWWWw...', '..wWCCCCCWd..', '.wWCCCkCCCWd.', '.wCCCCkCCCCd.', '.wCCCCkCCCCd.', '.wCCCCkkkCCd.', '.wcCCCCCCCcd.', '.wdcCCCCCcdd.', '.wwdcccccddd.', '.wwwdddddwdd.', '.wwybbbbbydd.', '.wwbbYybbbdd.', '.wwybbbbbydd.', 'WWWWWWWWWWWWw', 'ddddddddddddD')
+BOTTLE = ('......QQQQQQQQQQ......', '...QQq....c....qQQ....', '..Qq...C.Cc.C....qQ...', '.Qq...CC.Cc.CC....qQQd', '.Q...CCC.Cc.CCC....qWd', '.q..CCCC.Cc.CCCC...qWd', '.q...wwwwwwwwwwW..qqqd', '.qq.UwwwwwwwwwUU..qq..', '..qUUuuUUUuuUUUuuqq...', '...qquuuuuuuuuuqq.....', '..WWqqqqqqqqqqqqWW....', '..ddd..........ddd....')
+CANDLES = ('.......+.......', '.......*.......', '......+*.......', '.......k....+..', '......cCC...*..', '......cCC..+*..', '.+....cCC...k..', '.*....cCC..cCC.', '+*....cCC..cCC.', '.k....cCC..cCC.', 'cCC...cCC..cCC.', 'cCC...cCC..cCC.', 'cCC...cCC..cCC.', 'cCC..bcCCb.cCC.', 'yYYb.yYYYb.yYYb', '.bb...bbb...bb.')
+CANDLES2 = ('...............', '.......+.......', '.......*+......', '.......k...+...', '......cCC...*..', '......cCC...*+.', '..+...cCC...k..', '.*....cCC..cCC.', '.*+...cCC..cCC.') + CANDLES[9:]
+JAR = ('..ybbbbYb..', '..bbbbbbb..', '...QQqqq...', '..Q.....q..', '.Q.......q.', '.Q.......q.', '.Q.......q.', '.Q.......q.', '.Q.......q.', '.Q..l....q.', '.Q.lL.l..q.', '.QlLlLlL.q.', '.qlLLlLlLq.', '..qqqqqqq..')
+TEAPOT = ('.......b........', '......uUV.......', '.....uUUVV..bb..', '.V..uuuuuuub..b.', '.UV.uUUUUVVuu..b', '..UUuUUUUUVVu..b', '...UUUUCCUUVu..b', '...uUUCUUCUUu.b.', '....uUUCCUUUbb..', '....uuUUUUUu....', '.....uuuuuu.....')
+LAMP = ('....QQQ....', '....Q.q....', '....Q.q....', '...Q...q...', '...Q.+.q...', '..Q..*..q..', '..Q.+*+.q..', '..Q.+*+.q..', '...Q.-.q...', '...yYbbb...', '....yYb....', '..yYYYyyb..', '.yYYYyybbb.', '.yyYyybbbb.', '..yyybbbb..', '....yyb....', '..yyYybbb..')
+CHESS = ('........C............', '..C....CCC....k...k..', '.CCC....C....kkk.kkk.', '..C....CCC....k...k..', '.CCC..CCCCC..kkk.kkk.', '..DWWDDWWDDWWDDWWDD..', '.WWDDWWDDWWDDWWDDWWD.', 'DDWWDDWWDDWWDDWWDDWWD', 'wwwwwwwwwwwwwwwwwwwww', '.ddddddddddddddddddd.')
+CAT = ('..A...A..................', '..AA.AA.....AAAAAAA......', '..AaaaA..AAAaazaazaAA....', '.AaaaaaAAaazaazaazaaaA...', '.azzazzaaazaazaazaaaaaA..', '.aaCCCaaaazaazaaaaazaaaA.', '..CCrCCaaaaaaaaaaazaaaaa.', '...CCCaaaaaaaaaaaaaaaaaaz', '..aaaaazzaaaaaaaaaaaaazz.', '.CCaCCaAAaAAzAAaAAzAAaaz.', '..zzzzzzzzaazaazaazaazz..')
+CAT2 = ('..A...A..................', '..AA.AA..................', '..AaaaA..AAAAAAAAAAAA....') + CAT[3:]
+DOG = ('....ggg.......................', '...CggGg......CCCCCCGGG.......', '..CCGgggG..CCCCCCCCCGGGGCC....', '.CCkCgggGCCCCCCCCCCCGGGGGCCC..', '.CCCCgggGCCCCGGCCCCCCGGGCCCCC.', 'kCCCCggggCCCGGGGCCCCCCCCCCCCCC', 'CCCCCcggccCCGGGCCCccCCCCCCCGGC', '.ccCCCccccCCCCCCCcccCCCCCCGGGc', '...cccccccCCCCCCccccCCCCccGGc.', '.CCCCccCCCCccccccccccccccCCGCC', '.cccccCCCccccc...cccccc..cCCC.')
+DOG2 = DOG[:9] + ('.CCCCccCCCCccccccccccccccccc..', '.cccccCCCccccc...ccccccCCGGC..')
+CREEL = ('.....ddddddddd......', '...dd.........dd....', '..d.............d...', '.WWWWWWWWWWWWWWWWW..', 'WwwdwwwdwwwdwwwdwwW.', 'WdwwwdwwwdwwwdwwwdwD', 'dDDDDDDDYYDDDDDDDDDD', 'WwdwwdwwYydwwdwwdwwD', 'wdwwdwwdYywwdwwdwwdD', 'WwwdwwdwwdwwdwwdwwwD', 'wdwwdwwdwwdwwdwwdwdD', '.WwdwwdwwdwwdwwdwwD.', '.wwwwdwwdwwdwwdwwdD.', '..ddDddDddDddDddDD..')
+BAROMETER = ('....Y....', '...yYy...', '...wWd...', '...wCd...', '...wCd...', '...wrd...', '...wrd...', '...wrd...', '...wrd...', '..wWWwd..', '..wwwdd..', '.wWYYYwd.', 'wWYCCCYwd', 'wYCCkCCYd', 'wYCCkkCYd', 'wYCCCCCYd', 'wwYCCCYdd', '.wwYYYdd.', '..wwwdd..', '...wdd...', '...wWd...', '....y....')
+LANTERN = ('....Y....', '...y.y...', '..yYYyb..', '..bbbbb..', '.yYyyybb.', '.y+++++b.', '.y++*++b.', '.y++*++b.', '.y+***+b.', '.y++*++b.', '.y-----b.', '.yYyyybb.', '..bbbbb..')
+
+FOLDED = {}
+for row in range(4):
+    for column in range(5):
+        block(FOLDED, column * 5, row * 5, column * 5 + 4, row * 5 + 4, *(('wool', 0), ('red', 0), ('blue', 0.5), ('fur', 0), ('leaf', 0.5))[(row * 2 + column) % 5])
+        FOLDED[column * 5 + 2, row * 5 + 2] = ('wool', 1)
+FOLDED |= {(x, 20): ('wool', 0) for x in range(0, 25, 2)}
+
+table_y = top_y + 1
+WALL_X, PET_Y = 191, FLOOR + 25
+jar = lambda dots: {**shelf_r(JAR), **{(164 - 5 + x, shelf - 14 + y): ('spark', 0) for x, y in dots}}
+centred = lambda rows: written(rows, 0, 0)
+
+# id: slot, its frames, what it looks like alone, and what else there is to say about it: `behind` furniture, `lit` evenly by itself,
+# `glow` (column, row, radius), `shade` the shadow it stands in, `ms` how long each frame lasts,
+# `dim` for what has its back to the fire.
+ITEMS = {
+    'rug_red': ('rug', [rug('red', 121, FLOOR + 32, 53, 14.4)], rug('red', 16, 8, 15.4, 7.4), {'behind': ('near', 'far', 'table')}),
+    'rug_braided': ('rug', [rug('braided', 121, FLOOR + 32, 53, 14.4)], rug('braided', 16, 8, 15.4, 7.4), {'behind': ('near', 'far', 'table')}),
+    'rug_blue': ('rug', [rug('blue', 122, FLOOR + 31, 50, 13)], rug('blue', 16, 8, 14, 7), {'behind': ('near', 'far', 'table')}),
+    'clock': ('mantel_l', [shelf_l(CLOCK)], centred(CLOCK), {}),
+    'ship_bottle': ('mantel_l', [shelf_l(BOTTLE)], centred(BOTTLE), {}),
+    'candles': ('mantel_r', [shelf_r(CANDLES), shelf_r(CANDLES2)], centred(CANDLES), {'glow': [(164, shelf - 12, 13)], 'ms': 420}),
+    'jar_fireflies': ('mantel_r', [jar(((3, 5), (7, 8))), jar(((4, 4), (7, 7), (5, 8))), jar(((6, 4), (3, 7))), jar(((7, 5), (4, 8), (3, 4)))], {(x - 159, y - shelf + 14): tone for (x, y), tone in jar(((3, 5), (7, 8), (6, 4))).items()}, {'glow': [(164, shelf - 7, 10)], 'ms': 700}),
+    'teapot': ('table', [mug | written(TEAPOT, top_x - 3, table_y - 11)], centred(TEAPOT), {}),
+    'lamp_oil': ('table', [book | written(LAMP, top_x - 11, table_y - 17)], centred(LAMP), {'glow': [(top_x - 6, table_y - 11, 17)]}),
+    'chess': ('table', [written(CHESS, top_x - 9, table_y - 8)], centred(CHESS), {}),
+    'cat': ('hearth', [written(CAT, 127, PET_Y - 11), written(CAT2, 127, PET_Y - 11)], centred(CAT), {'shade': (139, PET_Y, 12, 1.6), 'dim': 1.5, 'ms': 1500}),
+    'dog': ('hearth', [written(DOG, 124, PET_Y - 11), written(DOG2, 124, PET_Y - 11)], centred(DOG), {'shade': (139, PET_Y, 16, 1.6), 'dim': 1, 'ms': 1300}),
+    'guitar': ('floor', [guitar(80, FLOOR + 5, 0.94)], guitar(60, 60, 0.72), {'behind': ('near',), 'shade': (81, FLOOR + 5, 10, 2)}),
+    'creel': ('floor', [written(CREEL, 75, FLOOR - 5)], centred(CREEL), {'behind': ('near',), 'shade': (85, FLOOR + 8, 12, 1.6)}),
+    'fern': ('floor', [fern(81, FLOOR + 8, 1)], fern(60, 60, 0.82), {'behind': ('near',), 'shade': (82, FLOOR + 8, 9, 2)}),
+    'gramophone': ('floor', [gramophone(83, FLOOR + 8, 1)], gramophone(60, 60, 0.84), {'behind': ('near',), 'shade': (83, FLOOR + 8, 13, 2)}),
+    'map_lake': ('wall', [lake_map(WALL_X - 9, FLOOR - 78, 19, 26)], lake_map(0, 0, 19, 26), {'behind': ('far',)}),
+    'snowshoes': ('wall', [snowshoes(WALL_X, FLOOR - 80, 1)], snowshoes(60, 60, 0.9), {'behind': ('far',)}),
+    'oars': ('wall', [oars(WALL_X, FLOOR - 80, 1)], oars(60, 60, 0.78), {'behind': ('far',)}),
+    'barometer': ('wall', [written(BAROMETER, WALL_X - 4, FLOOR - 74)], centred(BAROMETER), {'behind': ('far',)}),
+    'curtains': ('window', [curtains(wx - 6, wy - 7, ww + 12, wh + 12)], curtains(0, 0, 26, 28), {}),
+    'stained_glass': ('window', [{spot: tone for spot, tone in stained_glass(wx, wy, ww, wh).items() if room[spot][0] == 'glass'}], stained_glass(0, 0, 22, 29), {}),
+    'quilt': ('chair', [quilt(near_at, (0.8, -0.27), (0.78, 0.26), (-0.6, 7.6), (6, 26), (28, 58), -0.1)], FOLDED, {}),
+    'lantern_brass': ('ceiling', [{(x, y): ('roof', 1.5) for x in (104,) for y in range(0, CEILING - 24, 2)} | written(LANTERN, 100, CEILING - 24)], centred(LANTERN), {'lit': 4, 'glow': [(104, CEILING - 16, 22)]}),
+    'wreath': ('ceiling', [{(104, y): ('red', 0.5) for y in range(CEILING - 26)} | wreath(104, CEILING - 17, 9)], wreath(12, 12, 11), {'lit': 3}),
+    'lantern_stars': ('ceiling', [stars(((82, 20), (103, 29), (126, 17)), CEILING)], stars(((0, 5), (10, 14), (20, 0)), 20), {'lit': 3.5, 'glow': [(86, CEILING - 16, 10), (107, CEILING - 25, 10), (130, CEILING - 13, 10)]}),
+    'bare_table': ('table', [mug | book], {}, {}),  # what lies there until something is won
+}
+
+placed, thumbs = {}, {}
+strip, left_edge = Image.new('RGBA', (32 * len(ITEMS), 32)), 0
+for name, (slot, frames, alone, more) in ITEMS.items():
+    hidden = set().union(*(covers[piece] for piece in more.get('behind', ())))
+    spots = [spot for layer in frames for spot in layer if spot not in hidden]
+    dark = {}
+    if 'shade' in more:
+        oval(dark, *more['shade'], 'soot')
+        dark = {spot for spot in dark if spot not in hidden}
+        spots += dark
+    if slot == 'ceiling':
+        spots = [spot for spot in spots if spot[1] >= 0]
+    x0, y0, x1, y1 = min(x for x, y in spots), min(y for x, y in spots), max(x for x, y in spots) + 1, max(y for x, y in spots) + 1
+    picture = Image.new('RGBA', ((x1 - x0) * len(frames), y1 - y0))
+    for i, layer in enumerate(frames):
+        for x, y in dark:
+            picture.putpixel((i * (x1 - x0) + x - x0, y - y0), (16, 11, 22, 120))
+        for (x, y), (material, form) in layer.items():
+            if (x, y) in hidden or not y0 <= y < y1:
+                continue
+            level = more.get('lit') or light(x, y, 1, 0) - (cast.get((x, y), 0) if slot == 'rug' else more.get('dim', 0))
+            picture.putpixel((i * (x1 - x0) + x - x0, y - y0), STAIN[form] if material == 'stain' else shade(material, level + form))
+    picture.save(OUT / f'item-{name}.png', optimize=True)
+    placed[name] = {'slot': slot, 'x': x0, 'y': y0 - (CEILING if slot == 'ceiling' else 0), 'w': x1 - x0, 'h': y1 - y0, 'frames': len(frames)} | {key: more[key] for key in ('ms',) if key in more}
+    if 'glow' in more:
+        placed[name]['glow'] = [[x, y - (CEILING if slot == 'ceiling' else 0), r] for x, y, r in more['glow']]
+    if alone:  # the thing by itself, in an even light
+        x0, y0 = min(x for x, y in alone), min(y for x, y in alone)
+        wide, high = max(x for x, y in alone) - x0 + 1, max(y for x, y in alone) - y0 + 1
+        assert wide <= 32 and high <= 32, (name, wide, high)
+        for (x, y), (material, form) in alone.items():
+            strip.putpixel((left_edge + x - x0, y - y0), STAIN[form][:3] + (255,) if material == 'stain' else shade(material, 4 + form))
+        thumbs[name] = [left_edge, wide, high]
+        left_edge += wide + 1
+strip.crop((0, 0, left_edge, 32)).save(OUT / 'thumbs.png', optimize=True)
+
+cabin = {'version': 2, 'w': W, 'h': H, 'safe': list(SAFE), 'tile': TILE, 'band': BAND, 'floor': FLOOR, 'rooms': len(BREATH)}
+cabin |= {'fire': {'x': FIRE_X - FW // 2, 'y': FLOOR - 3 - FH, 'w': FW, 'h': FH, 'frames': 4}}
+cabin |= {'window': {'x': wx, 'y': wy, 'w': ww, 'h': wh}, 'ceiling': {'h': CEILING, 'shadow': SHADOW, 'least': 30}, 'hang_foot': H - BAND, 'dark': '#282031'}
+cabin |= {'items': placed, 'thumbs': thumbs}
+cabin_json = '{\n' + ',\n'.join(f'  {json.dumps(key)}: {json.dumps(value)}' for key, value in cabin.items()) + '\n}'
+(OUT / 'cabin.json').write_text(cabin_json + '\n')
+(OUT / 'cabin-data.js').write_text(f'window.CABIN_DATA = {cabin_json};\n')
+print(f'cabin -> {OUT}')

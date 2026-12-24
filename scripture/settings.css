@@ -1,0 +1,123 @@
+/* settings.css — the Settings screen and the sheet for a message. Tokens, frames, buttons, .daybs and .prog come from app.css. */
+.st-set { margin: 15px 4px 0; padding: 12px 14px 14px; background: var(--panel); }
+.st-set h2 { font-size: 1rem; font-weight: 600; }
+.st-set h2:not(:first-child) { margin-top: 18px; }
+.st-set.prog { padding: 12px 14px 16px; }
+.st-set .daybs { margin: 6px -6px -4px; }
+.st-verses .daybs + h2 { margin-top: 16px; }
+.st-set .dayb[aria-pressed='true'], .st-set .act.sure, .st-over .go, .st-over .act.sure { color: var(--mark-ink, var(--ink)); }
+
+/* A theme shown as the app itself in small: the painting, two verses, the button. Its colours are set on the tile, so everything in it is drawn from the same tokens as the real thing. */
+.st-themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
+.st-themes button { display: grid; gap: 7px; justify-items: stretch; }
+.st-mini { display: grid; gap: 5px; padding-bottom: 7px; background: var(--ground); box-shadow: 0 0 0 1px var(--line); }
+.st-mini i { display: block; }
+.st-lake { height: 42px; image-rendering: pixelated; }
+.st-row { display: flex; align-items: center; gap: 6px; height: 20px; margin: 0 6px; padding: 0 5px 0 2px; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+.st-row img { flex: none; width: 32px; height: auto; }
+.st-row i { flex: 1; height: 4px; margin-right: 12%; background: var(--text); }
+.st-row i.on { margin-right: 30%; background: var(--accent); }
+.st-go { height: 13px; margin: 2px 6px 0; background: var(--accent); box-shadow: 0 0 0 1px var(--accent-edge), inset 0 -3px 0 var(--accent-lip); }
+.st-name { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 18px; font-size: 0.9375rem; line-height: 1.2; }
+.st-name img { flex: none; margin-left: -8px; }
+.st-themes [aria-pressed='true'] .st-pic { box-shadow: 0 0 0 3px var(--accent); } /* on the page's own colours, not the tile's */
+.st-themes [aria-pressed='true'] .st-name, .st-skies [aria-pressed='true'] span { font-weight: 700; }
+
+/* The sky: a piece of each hour's painting. */
+.st-skies { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.st-skies button { display: grid; gap: 6px; }
+.st-skies i { display: block; height: 40px; image-rendering: pixelated; }
+.st-skies span { font-size: min(0.8125rem, 3.5vw); line-height: 1.2; text-align: center; }
+.st-skies .st-five { display: grid; grid-template-columns: repeat(5, 1fr); }
+.st-skies [aria-pressed='true'] i { box-shadow: 0 0 0 3px var(--accent); }
+.st-skies [aria-pressed='true'] span { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 3px; text-underline-offset: 4px; }
+
+/* One line that opens something. The whole line is the button. */
+.st-line { display: flex; align-items: center; gap: 10px; width: calc(100% + 28px); min-height: 48px; margin: 2px -14px -10px; padding: 4px 14px; font-size: 1.0625rem; line-height: 1.25; text-align: left; font-variant-numeric: tabular-nums; }
+.st-line > span:first-child { flex: 1; min-width: 0; }
+.st-line small { font-size: 0.875rem; color: var(--mist); }
+.st-line:active { background: var(--fill); }
+.st-line:focus-visible { outline-offset: -3px; }
+.st-line[aria-expanded='true'] img { transform: rotate(90deg); }
+.st-close { display: block; font-size: 0.9375rem; font-weight: 600; color: var(--warn); }
+.st-quiet { font-size: 0.875rem; line-height: 1.4; color: var(--mist); overflow-wrap: anywhere; }
+.st-line + .st-quiet { margin-top: 10px; }
+.st-words { font-size: 1rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.st-kept, .st-mail { display: grid; gap: 14px; margin-top: 10px; }
+.st-kept li, .st-mail li { display: grid; gap: 8px; padding-top: 12px; border-top: 2px solid var(--line); }
+.st-kept .undo { background: var(--fill); }
+.st-kept .st-words { max-height: 8.7em; overflow-y: auto; }
+.st-two { display: flex; gap: 10px; }
+.st-kept .st-gone { grid-template-columns: 1fr auto; align-items: center; color: var(--mist); }
+.st-from { display: flex; align-items: center; gap: 10px; font-size: 0.9375rem; }
+.st-from span { margin-left: auto; font-size: 0.875rem; color: var(--mist); font-variant-numeric: tabular-nums; }
+.st-new { padding: 2px 7px 3px; font-size: 0.8125rem; line-height: 1.2; color: var(--mark-ink, var(--ink)); background: var(--accent); }
+.st-mail + .act { width: 100%; margin-top: 16px; }
+.st-token { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px 14px; margin-top: 14px; }
+.st-token label { display: grid; gap: 6px; font-size: 0.9375rem; }
+.st-token p { grid-column: 1 / -1; font-size: 0.9375rem; }
+.st-token p:empty { display: none; }
+/* 16px at least, or Safari zooms the page in on the field. */
+.st-token input, .st-field textarea { width: 100%; font: inherit; font-size: max(16px, 1.0625rem); line-height: 1.45; color: var(--text); background: var(--ground); border: 2px solid var(--ghost); border-radius: 0; padding: 10px 12px; caret-color: var(--accent); -webkit-appearance: none; appearance: none; }
+.st-token input { min-height: 48px; }
+
+/* ---------- a message ---------- */
+/* It covers what the keyboard leaves of the screen (settings-view.js sets the height), and only the words give way, so Send is always in sight. */
+.st-over { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(4, 8, 22, 0.72); }
+.st-sheet { display: flex; flex-direction: column; width: 100%; max-width: 480px; max-height: calc(100% - env(safe-area-inset-top)); margin: 0 auto; background: var(--ground); border-top: var(--u) solid var(--line); padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); animation: st-rise 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+.st-sheet:focus { outline: none; }
+@keyframes st-rise { from { transform: translateY(40px); } }
+.st-head { flex: none; display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
+.st-head h2 { font-size: 1.375rem; font-weight: 600; }
+.st-form { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.st-kinds { flex: none; width: 100%; margin-top: 6px; }
+.st-kinds button { flex: 1; font-size: 1rem; font-weight: 600; }
+.st-field { flex: 0 99 auto; min-height: 88px; display: flex; flex-direction: column; gap: 8px; margin-top: 16px; font-size: 1rem; }
+.st-field span { flex: none; }
+.st-field textarea { flex: 0 1 190px; min-height: 0; resize: none; background: var(--panel); }
+.st-facts { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin-top: 10px; font-size: 0.875rem; line-height: 1.4; color: var(--mist); overflow-wrap: anywhere; }
+.st-facts:empty { display: none; }
+.st-said { flex: none; margin-top: 10px; font-size: 0.9375rem; font-weight: 600; }
+.st-said:empty { display: none; }
+.st-form .go { flex: none; height: 60px; margin-top: 18px; }
+/* Behind the keys, which an iPhone lets shine through a little, the sheet goes on. */
+.typing { box-shadow: 0 40vh 0 var(--ground), 0 60vh 0 var(--ground); }
+.typing .st-sheet { padding-bottom: 12px; }
+.typing .st-field { margin-top: 10px; }
+.typing .st-facts:has(+ .st-said:not(:empty)) { display: none; }
+.typing .st-form .go { height: 52px; margin-top: 12px; font-size: 1.1875rem; }
+.st-done { min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 4px; }
+.st-done [role='status'] { font-size: 1.0625rem; line-height: 1.4; }
+.st-done .st-words { margin: 14px 0 20px; color: var(--mist); }
+
+/* A phone on its side: the name of the sheet goes, and the field takes what is left. */
+@media (max-height: 480px) {
+  .st-sheet { position: relative; }
+  .st-head { position: absolute; right: 16px; z-index: 1; margin: 0; }
+  .st-head h2 { display: none; }
+  .st-kinds { width: calc(100% - 52px); margin-top: 0; }
+  .st-field, .typing .st-field { min-height: 48px; margin-top: 8px; }
+  .st-field textarea { padding-block: 8px; }
+  .st-field span, .st-facts { display: none; }
+  .st-form .go, .typing .st-form .go { height: 44px; margin-top: 11px; font-size: 1.125rem; }
+}
+@media (max-width: 345px) {
+  .st-themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-skies { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* ---------- signing in (account.js) ---------- */
+.ac-me, .ac-people li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-top: 6px; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.ac-wide { width: 100%; margin-top: 10px; }
+.ac-people .undo { flex: none; background: var(--fill); }
+.ac-link { margin-top: 14px; padding-top: 12px; border-top: 2px solid var(--line); }
+.ac-url { margin-top: 6px; font-size: 0.9375rem; line-height: 1.4; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.ac-said { margin-top: 10px; font-size: 0.9375rem; font-weight: 600; line-height: 1.4; }
+.ac-said:empty { display: none; }
+.ac-over { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: var(--text); background: rgba(4, 8, 22, 0.72); }
+.ac-over::backdrop { background: none; }
+.ac-sheet { max-width: 480px; max-height: 100%; overflow-y: auto; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 12px) 20px 22px; background: var(--ground); border-bottom: var(--u) solid var(--line); }
+.ac-sheet label { display: grid; gap: 6px; margin-top: 14px; font-size: 1rem; }
+.ac-sheet small { font-size: 0.875rem; color: var(--mist); }
+.ac-sheet input { width: 100%; min-height: 48px; padding: 8px 12px; font: inherit; font-size: max(16px, 1.0625rem); color: var(--text); background: var(--panel); border: 2px solid var(--ghost); border-radius: 0; }
+.ac-sheet .go { height: 56px; margin-top: 18px; color: var(--mark-ink); }

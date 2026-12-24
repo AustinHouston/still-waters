@@ -1,0 +1,55 @@
+# Still Waters
+
+Memorize Scripture, one fish at a time.
+
+**[See the page](https://austinhouston.github.io/still-waters/)** · **[Try the demo](https://austinhouston.github.io/still-waters/scripture/)**
+
+<p>
+<img src="site/shots/dusk.webp" width="200" alt="The lake at dusk, with this week's verses">
+<img src="site/shots/letters.webp" width="200" alt="Practicing Psalm 119:105 from first letters">
+<img src="site/shots/cabin.webp" width="200" alt="Fish on the cabin wall">
+<img src="site/shots/tackle.webp" width="200" alt="The tackle box of themes">
+</p>
+
+Every verse is a fish, one of 153 real freshwater species. Pick a few for the week, practice them a little each day, and the ones you know end up on the cabin wall.
+
+- **Four steps:** Read, Fade, Letters, Memory. A verse moves up the day after you get it without a hint.
+- **The lake keeps your hours:** dawn, day, late sun, dusk and night, by the real clock.
+- **Achievements** win clothes for the fisherman and things for the cabin.
+- **Lures** mark your themes, and each one can be practiced on its own.
+- **History** by week, month and year, with your streak.
+- Made for a phone. Add it to the home screen and it opens offline too.
+
+## Run it
+
+Python 3 is all it needs.
+
+```sh
+git clone https://github.com/AustinHouston/still-waters
+cd still-waters
+cp server/.env.example server/.env
+python3 server/app.py
+```
+
+Then open http://localhost:8770/scripture/. Your progress is kept in `server/data.db`.
+
+### Bible text
+
+No ESV, NLT or NASB text is in this repository. Without keys the app uses 13 sample verses from the KJV, WEB and ASV, which are in the public domain, and marks them "sample".
+
+For the real thing, put your own keys in `server/.env`: the ESV comes from [Crossway's API](https://api.esv.org), and the NLT and NASB from [API.Bible](https://scripture.api.bible). Each has its own terms and limits, and the app has a page that shows how much of them you have used. Once your API.Bible key is in, `http://localhost:8770/api/bibles?find=NLT` lists the ids to fill in.
+
+### On a Raspberry Pi
+
+Copy the folder over and run `sh pi/setup.sh` on the Pi. It starts the server at every boot and uses [Tailscale](https://tailscale.com) to let your own devices reach it over https, and nobody else.
+
+## What is where
+
+| Folder | |
+| --- | --- |
+| `scripture/` | the app: plain HTML, CSS and JavaScript, no build step |
+| `server/` | the server, standard library only |
+| `tools/` | the scripts that paint the lake, the cabin and the fish (they need Pillow), and the test of the achievement rules: `node tools/awards.test.js scripture` |
+| `site/`, `index.html` | the web page |
+
+The typefaces, Rubik and Gentium Book Plus, are under the SIL Open Font License (`scripture/fonts/OFL.txt`).
