@@ -229,7 +229,7 @@
     const done = full || (!sel && opts.picked.length > 0);
     go.dataset.pk = done ? 'done' : 'go';
     go.classList.toggle('quiet', done);
-    go.innerHTML = done ? 'Done' : sp('btn_plus', 2) + '<span>Add<small>to ' + esc(weekName()) + '</small></span>';
+    go.innerHTML = done ? 'Done' : '<i class="plus"></i><span>Add<small>to ' + esc(weekName()) + '</small></span>';
     go.disabled = no && !done;
     if (done) go.removeAttribute('aria-label'); else go.setAttribute('aria-label', 'Add ' + (ref ? ref + ', ' + reading.toUpperCase() + ', ' : '') + 'to ' + weekName());
     foot.querySelectorAll('[data-pk="version"]').forEach((b) => {
@@ -420,7 +420,7 @@
     el.hidden = false;
     background(true);
     if (popping) { popping.keep = true; pushed = true; } // reopened before our last entry was popped; see popstate
-    else {
+    else if (navigator.standalone !== true) { // see APP in app.js
       try { history.pushState(Object.assign({}, history.state, { picker: true }), ''); pushed = true; } catch (e) { pushed = false; }
     }
     begin();

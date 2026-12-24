@@ -198,7 +198,8 @@
     if (popping) popping.again = pushed = true; else push();
     field.focus({ preventScroll: true }); // while the tap is still being answered, or an iPhone would not bring up its keyboard
   }
-  function push() { try { history.pushState(Object.assign({}, history.state, { message: true }), ''); pushed = true; } catch (e) { pushed = false; } }
+  function push() { if (navigator.standalone === true) return; try { // see APP in app.js
+     history.pushState(Object.assign({}, history.state, { message: true }), ''); pushed = true; } catch (e) { pushed = false; } }
   function shut() {
     if (!form || form.hidden) return;
     form.hidden = true;
@@ -287,6 +288,8 @@
     inboxOpen = !inboxOpen;
     fresh = inboxOpen && inbox.messages ? inbox.messages.filter((m) => !m.read).map((m) => m.number) : [];
     draw();
+    const first = inboxOpen && page.querySelector('.st-inbox');
+    if (first) first.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); // it is the last thing on the page: what it holds would open under the tab bar
     if (fresh.length) try { inbox = await ask('/api/messages', { read: fresh }, read(TOKEN)); draw(); } catch (error) { /* they stay new */ }
   }
   async function unlock() {

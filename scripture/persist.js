@@ -1,21 +1,28 @@
 // persist.js — keeping the owner's record safe: window.Persist.
 //
 // The record (weeks, days, fish, trophies, settings) lives in this phone's localStorage. A copy goes to the server when there is
-// one, and the newer copy wins. What cannot be read is set aside and never written over without being asked.
+// one. This phone remembers which of the server's copies its own began from, so it can tell who has changed what since: if only one
+// side has, that one wins; if both have, the two are put together (blend). What cannot be read is set aside and never written over
+// without being asked.
 // No Bible text passes through here: store.js hands over references only, and fetches their text again where it is missing.
 //
 // Keys, all in localStorage:
 //   stillwaters.state.v1                    the record; savedAt inside it is when it last changed
 //   stillwaters.state.v1.bad-<date>         an unreadable record, as it was found
+//   stillwaters.state.v1.base               the record as this phone and the server last agreed on it
 //   stillwaters.state.v1.before-sync        the record that the server's copy last replaced
 //   stillwaters.state.v1.before-import      the record that a file last replaced
-//   stillwaters.sync.v1                     { at: when a copy last matched the server's, seeded: see `link`, who: the person signed in here, 0 for nobody }
+//   stillwaters.sync.v1                     { at: when a copy last matched the server's, seeded: see `link`, who: the person signed in here, 0 for nobody,
+//                                             base: the savedAt of the copy both last had, sent: those of the last few sent, forced: a file was put in on purpose }
 (function () {
   'use strict';
 
   const KEY = 'stillwaters.state.v1';
   const LINK_KEY = 'stillwaters.sync.v1';
   const ADDRESS = '/api/state';
+  const BASE_KEY = KEY + '.base';
+  const LATER_MS = 20000;          // the server's copy has to wait while something is open; this long until it is looked at again
+  const SENT_KEPT = 5;
   const SEND_MS = 400;             // a copy goes to the server this long after the last save, or at once when the page is put away
   const TIMEOUT_MS = 15000;
   const KEEPALIVE_CHARS = 60000;   // browsers refuse to finish a larger request once the page is gone
@@ -52,6 +59,7 @@
   let server = 'off';
   let tried = false;       // whether 'off' is an answer or just where we begin
   let sends = 0;
+  let flying = 0;          // how many are on their way
   let timer = 0;
 
   const without = (state) => JSON.stringify(Object.assign({}, state, { savedAt: 0 }));
@@ -99,7 +107,7 @@
     if (replaced) return true;
     if (!locked) {
       const now = without(state);
-      if (now !== written || !state.savedAt) state.savedAt = Date.now(); // saving what was just loaded is not news, and must not beat a newer copy
+      if (now !== written || !state.savedAt) state.savedAt = Math.max(Date.now(), (link.base || 0) + 1); // later than what it began from, whatever this phone's clock says; saving what was just loaded is not news, and must not beat a newer copy
       latest = { text: JSON.stringify(state), at: state.savedAt };
       stateOk = put(KEY, latest.text);
       if (stateOk) written = now;
@@ -124,8 +132,11 @@
     window.dispatchEvent(new Event('stillwaters:server'));
   }
   function fail(error) { setServer(error.code === 'none' || error.code === 'not_found' ? 'off' : error.code === 'signin' ? 'signin' : 'failed'); }
-  function agree() {
+  function agree(at, text) { // text: the record both now have
     link.at = Date.now();
+    link.base = at;
+    link.forced = false;
+    if (!put(BASE_KEY, text)) try { localStorage.removeItem(BASE_KEY); } catch (e) { /* storage blocked */ } // no room: two changed copies are then put together without knowing what was taken out
     link.seeded = false;
     keepLink();
     setServer('ok');
@@ -154,29 +165,81 @@
   async function send() {
     const mine = ++sends;
     const at = latest.at;
+    const text = latest.text;
+    const base = flying ? link.sent[0] : link.base; // the one before this has not been answered yet, but will be there first
+    link.sent = [at].concat(link.sent || []).slice(0, SENT_KEPT);
+    keepLink();
+    flying++;
     try {
-      await ask('{"savedAt":' + at + ',"state":' + latest.text + ',"verses":' + JSON.stringify(Store.chosen()) + '}');
-      if (mine === sends) agree();
+      await ask('{"savedAt":' + at + (Number.isInteger(base) ? ',"base":' + base : '') + ',"state":' + text + ',"verses":' + JSON.stringify(Store.chosen()) + '}');
+      if (at >= (link.base || 0)) agree(at, text);
+      if (mine !== sends) setServer('pending');
     } catch (error) {
       if (mine !== sends) return; // a later copy is already on its way
-      if (error.code === 'stale') { met = false; setServer('pending'); } else fail(error);
-    }
+      if (error.code !== 'stale') { fail(error); return; }
+      met = false; // someone else's copy has come in between
+      setServer('pending');
+      clearTimeout(timer);
+      timer = setTimeout(flush, SEND_MS);
+    } finally { flying--; }
   }
 
-  // Compare the two copies. The newer one wins, but the server's is only taken when the app asked (sync), because the app has to reload after it.
-  async function compare(mayAdopt) {
+  // Compare the two copies, and send ours, take theirs, or put the two together. Says whether this phone's record was replaced: then the app has to be loaded again.
+  async function compare() {
     if (locked || replaced) return false;
-    const mine = link.seeded ? 0 : settled || !latest ? (latest || { at: 0 }).at : loadedAt;
     let theirs;
     try { theirs = await ask(); } catch (error) { settled = true; fail(error); return false; }
     if (locked || replaced) return false;
-    if (theirs.savedAt > mine) {
-      if (!mayAdopt) { setServer('pending'); return false; }
-      return adopt(theirs);
+    const ours = link.seeded ? null : latest;
+    const at = theirs.savedAt;
+    if (ours && at !== ours.at) {
+      const known = Number.isInteger(link.base);
+      const since = settled || known ? ours.at : loadedAt; // until copies were first compared, the app's own tidying since it was opened does not count
+      const base = parse(get(BASE_KEY));
+      if (!at || link.forced || at === link.base || (link.sent || []).includes(at) || (!known && at <= since)) { // only this phone has changed anything
+        settled = met = true;
+        link.base = at;
+        await send();
+        return false;
+      }
+      if (known && !(base && without(base) === written)) return take(blend(base || undefined, ours, theirs), theirs);
+    } else if (ours || !at) {
+      settled = met = true;
+      if (ours) agree(at, ours.text); else if (latest) { link.base = at; await send(); }
+      return false;
     }
-    settled = met = true;
-    if (!latest || theirs.savedAt === latest.at) agree(); else await send();
-    return false;
+    return take(theirs, theirs);
+  }
+
+  // ---------- two copies that both changed ----------
+  // Part by part: what only one side changed is taken from that side. Lists and sets of either side are put together, less what either has
+  // taken out. Where the same single thing was changed on both, the later copy has it.
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  function join(base, a, b) { // a is the later one
+    if (same(a, b) || same(b, base)) return a;
+    if (same(a, base)) return b;
+    if (isObject(a) && isObject(b)) {
+      const from = isObject(base) ? base : {};
+      const out = {};
+      new Set(Object.keys(a).concat(Object.keys(b))).forEach((k) => { const x = join(from[k], a[k], b[k]); if (x !== undefined) out[k] = x; });
+      return out;
+    }
+    if (Array.isArray(a) && Array.isArray(b)) { // of ids, or of things with one
+      const name = (x) => (isObject(x) ? x.id : x);
+      const find = (list, x) => list.find((y) => name(y) === name(x));
+      const from = Array.isArray(base) ? base : [];
+      return a.filter((x) => find(b, x) || !find(from, x)).map((x) => (isObject(x) && find(b, x) ? join(find(from, x), x, find(b, x)) : x)).concat(b.filter((x) => !find(a, x) && !find(from, x)));
+    }
+    if (typeof a === 'boolean' && base === undefined) return a || b === true; // a day that either has finished
+    return a === undefined && base === undefined ? b : a;
+  }
+  function blend(base, ours, theirs) {
+    const mine = { state: parse(ours.text), verses: Store.chosen(), savedAt: ours.at };
+    const [a, b] = mine.savedAt >= theirs.savedAt ? [mine, theirs] : [theirs, mine];
+    const state = Object.assign(join(base, a.state, b.state), { v: 1, session: null });
+    const added = join(undefined, a.verses.added, b.verses.added);
+    const both = { state: state, verses: { added: added, last: a.verses.last }, savedAt: Math.max(Date.now(), ours.at, theirs.savedAt) + 1 };
+    return sound(both.state) && Store.canRestore(both.verses) ? both : a; // two lures of one colour, say: then the later copy, whole
   }
 
   // Put another record in this one's place, keeping this one under a name of its own. All or nothing.
@@ -193,18 +256,28 @@
     return true;
   }
 
-  function adopt(theirs) {
-    const good = sound(theirs.state) && Store.canRestore(theirs.verses)
-      && swap(Object.assign(theirs.state, { savedAt: theirs.savedAt }), theirs.verses, KEY + '.before-sync');
-    if (good) agree(); else setServer('failed');
+  // Put a record that came from the server, or was made with it, in place of this phone's. Never under his hands: a run through the verses or an open sheet is finished first.
+  let busy = () => false;
+  function take(record, theirs) {
+    if (busy()) {
+      setServer('pending');
+      met = false;
+      clearTimeout(timer);
+      timer = setTimeout(flush, LATER_MS);
+      return false;
+    }
+    const good = sound(record.state) && Store.canRestore(record.verses)
+      && swap(Object.assign(record.state, { savedAt: record.savedAt }), record.verses, KEY + '.before-sync');
+    if (good) agree(theirs.savedAt, JSON.stringify(theirs.state)); else setServer('failed');
     return good;
   }
+  const again = (taken) => { if (taken) window.dispatchEvent(new Event('stillwaters:replaced')); }; // app.js loads the page again
 
   function flush() {
     clearTimeout(timer);
     timer = 0;
     if (locked || replaced || !latest) return;
-    if (met) send(); else compare(false);
+    if (met) send(); else compare().then(again);
   }
   function queue() {
     if (server === 'off' && tried) return; // nobody there; sync() or coming back online asks again
@@ -220,10 +293,13 @@
   async function enter(person) {
     clearTimeout(timer);
     link.who = person.id;
+    delete link.base; // someone else's record
+    delete link.sent;
+    try { localStorage.removeItem(BASE_KEY); } catch (e) { /* storage blocked */ }
     if (person.record) link.seeded = true;
     keepLink();
     met = false;
-    if (person.record || !latest || !parse(latest.text).sample) await compare(true); // the sample is nobody's record: app.js clears it on the next load, and then sends the first real one
+    if (person.record || !latest || !parse(latest.text).sample) await compare(); // the sample is nobody's record: app.js clears it on the next load, and then sends the first real one
     replaced = true; // the page is loaded again now, whichever copy won
     return Object.assign({}, parse(get(LINK_KEY))).who === person.id;
   }
@@ -265,6 +341,7 @@
     if (!swap(Object.assign(file.state, { savedAt: Date.now(), session: null }), file.verses, KEY + '.before-import')) return { ok: false, message: 'This phone has no room to save it, so nothing was changed.' };
     locked = false;
     link.seeded = false; // chosen on purpose, so it stands against the server's copy
+    link.forced = true;
     keepLink();
     return { ok: true };
   }
@@ -276,7 +353,9 @@
     exportText: exportText,
     exportFile: exportFile,
     importText: importText,
-    sync: () => compare(true).then((adopted) => ({ adopted: adopted })),
+    sync: () => compare().then((adopted) => ({ adopted: adopted })),
+    whileBusy: (ask) => { busy = ask; },
+    isBusy: () => busy(),
     startOver: startOver,
     enter: enter,
     leave: leave,
@@ -286,6 +365,8 @@
   window.addEventListener('online', () => { tried = false; if (latest) queue(); });
   window.addEventListener('pagehide', () => { if (timer) flush(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (timer) flush(); } else if (server === 'failed' || server === 'pending') queue();
+    if (document.hidden) { if (timer) flush(); return; }
+    if (server === 'failed' || server === 'pending') queue();
+    else if (server === 'ok' && !timer) { met = false; compare().then(again); } // it may have been used on another phone meanwhile
   });
 })();

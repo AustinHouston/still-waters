@@ -170,9 +170,9 @@
     if (tab === 'room') {
       const V = window.CabinView;
       const sky = (window.Themes && window.Themes.skies && window.Themes.skies[phaseNow()]) || FALLBACK_SKY[phaseNow()] || FALLBACK_SKY.day;
-      if (V.preview(c, { now: Date.now(), reduced: calm(), sky: [sky[0], sky[1]], look: look })) requestAnimationFrame(drawStage); // it is still on its way there
-      const dpr = window.devicePixelRatio || 1; // as large as fits in under half the screen, on whole pixels of the phone's own screen
-      const k = Math.max(1, Math.floor(Math.min(box.clientWidth / c.width, shown.host.clientHeight * 0.44 / c.height) * dpr)) / dpr;
+      const dpr = window.devicePixelRatio || 1; // under half the screen high, on whole pixels of the phone's own screen, and as wide as the frame
+      const k = Math.max(1, Math.floor(shown.host.clientHeight * 0.44 / V.previewSize.h * dpr)) / dpr;
+      if (V.preview(c, { wide: Math.ceil(box.clientWidth / k), now: Date.now(), reduced: calm(), sky: [sky[0], sky[1]], look: look })) requestAnimationFrame(drawStage); // it is still on its way there
       c.style.width = c.width * k + 'px';
       c.style.height = c.height * k + 'px';
       return;
@@ -498,9 +498,9 @@
     g.fillStyle = '#6a4e4a';
     g.fillRect(0, foot - 4, W, 1);
     g.fillStyle = '#2c2230';
-    [5, 13, 23].forEach((y) => g.fillRect(0, foot + y, W, 1));
+    [5, 13].forEach((y) => g.fillRect(0, foot + y, W, 1));
     g.fillStyle = NIGHT[0];
-    g.fillRect(0, foot + 24, W, H);
+    g.fillRect(0, foot + 14, W, H); // the dark begins above the prize's name
     const fall = Math.min(1, t / LAND_MS);
     const drop = Math.round((1 - fall * fall) * -(foot + 10)) - (t > LAND_MS && t < LAND_MS + 90 ? 2 : 0);
     const shake = t > LAND_MS + 150 && t < OPEN_AT ? [0, 1, 0, -1][Math.floor(t / 50) % 4] : 0;

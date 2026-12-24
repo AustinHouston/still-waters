@@ -121,13 +121,14 @@
   function preview(c, o) {
     if (!D) return;
     want();
-    if (c.width !== PREVIEW.w || c.height !== PREVIEW.h) {
-      c.width = PREVIEW.w;
+    const W = o.wide || PREVIEW.w;
+    if (c.width !== W || c.height !== PREVIEW.h) {
+      c.width = W;
       c.height = PREVIEW.h;
       c._cabin = null;
     }
     const t = o.look && Object.values(D.items).find((i) => i.slot === o.look);
-    const to = t && t.x >= D.w ? Math.min(D.wide - PREVIEW.w, Math.round(t.x + t.w / 2 - PREVIEW.w / 2)) : (D.w - PREVIEW.w) / 2;
+    const to = t && t.x >= D.w ? Math.min(D.wide - W, Math.round(t.x + t.w / 2 - W / 2)) : Math.round((D.w - W) / 2);
     if (glide.to !== to) glide = { from: glide.at === undefined || o.reduced ? to : glide.at, to: to, t0: o.now };
     const far = Math.min(1, (o.now - glide.t0) / GLIDE_MS);
     glide.at = Math.round(glide.from + (to - glide.from) * far * far * (3 - 2 * far));
@@ -370,7 +371,7 @@
   }
 
   window.CabinView = {
-    version: D ? D.version : 0, want: want, loaded: () => loaded, failed: () => failed, draw: draw, furnish: furnish, thumb: thumb, preview: preview,
+    version: D ? D.version : 0, want: want, loaded: () => loaded, failed: () => failed, draw: draw, furnish: furnish, thumb: thumb, preview: preview, previewSize: PREVIEW,
     plaque: plaque, plaqueInset: plaqueInset, plateOver: PLATE_OVER, places: places, spot: spot, rest: rest,
   };
 })();

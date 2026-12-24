@@ -1,48 +1,49 @@
-// sw.js — lets the app open when the server cannot be reached.
+// sw.js — opens the app at once, with or without the server.
 //
-// Network first: every file is asked of the server, and the copy kept here is used only when no answer comes. Files under this
-// folder only; /api/ and other sites are never touched. live.js registers it.
+// server/app.py puts a line above this file when it is asked for it: self.RELEASE = { version, files: { name: its sha-256 } }. So this
+// file changes whenever any of the app's files does, and the browser then installs the new version beside the one in use. A version is
+// kept only once every file of it has arrived whole, and a page is served from one version only: old and new never mix. live.js says
+// when the new one may take over. Where no such line is added (a plain web host) nothing is kept, and everything comes from the network.
+// /api/ and other sites are never touched.
 'use strict';
 
-const CACHE = 'stillwaters-files-v1';
-const WAIT_MS = 5000;   // away from home the server's address may never answer at all, so silence counts as a failure
-const DOWN_MS = 10000;  // after a failure the rest of the page comes from here too, without each file waiting its turn
-let downUntil = 0;
+const RELEASE = self.RELEASE;
+const WAIT_MS = 60000; // a server gone silent half way: give up, and look again next time
+const PREFIX = 'stillwaters-files-';
+const CACHE = RELEASE && PREFIX + RELEASE.version;
+const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, '0')).join('');
 
-const mine = (request) => request.method === 'GET' && request.url.startsWith(self.registration.scope);
-
-async function fromServer(request) {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), WAIT_MS);
-  try {
-    const response = await fetch(request, { cache: 'no-cache', signal: stop.signal }); // no-cache: ask, even if the browser has its own copy
-    if (response.status >= 500) throw new Error('server down'); // a proxy answering for a server that is not there
-    return response;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function answer(event) {
+async function fetchAll() {
+  if (!RELEASE) return;
   const cache = await caches.open(CACHE);
-  const copy = async () => (await cache.match(event.request, { ignoreSearch: true })) || (event.request.mode === 'navigate' ? cache.match('index.html') : undefined); // the folder's own address is the same page
-  if (Date.now() < downUntil) {
-    const kept = await copy();
-    if (kept) return kept;
-  }
   try {
-    const response = await fromServer(event.request);
-    if (response.status === 200) event.waitUntil(cache.put(event.request, response.clone()).catch(() => {})); // no room: go without
-    return response;
+    await Promise.all(Object.keys(RELEASE.files).map(async (name) => {
+      const response = await fetch(new Request(name, { cache: 'no-cache', signal: AbortSignal.timeout(WAIT_MS) })); // no-cache: ask, even if the browser has its own copy
+      const body = await response.arrayBuffer();
+      if (hex(await crypto.subtle.digest('SHA-256', body)) !== RELEASE.files[name]) throw new Error(name + ' is not the one listed'); // the files were being replaced just now: the next look finds them all
+      await cache.put(name, new Response(body, { headers: response.headers }));
+    }));
   } catch (error) {
-    downUntil = Date.now() + DOWN_MS;
-    const kept = await copy();
-    if (kept) return kept;
+    await caches.delete(CACHE);
     throw error;
   }
 }
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
-self.addEventListener('fetch', (event) => { if (mine(event.request)) event.respondWith(answer(event)); });
-self.addEventListener('message', (event) => event.waitUntil(caches.open(CACHE).then((cache) => Promise.all(event.data.keep.map((url) => cache.add(new Request(url, { cache: 'no-cache' })).catch(() => {}))))));
+async function takeOver() {
+  const names = await caches.keys();
+  await Promise.all(names.filter((name) => name.startsWith(PREFIX) && name !== CACHE).map((name) => caches.delete(name)));
+  await self.clients.claim();
+}
+
+async function answer(request) {
+  const cache = await caches.open(CACHE);
+  return (await cache.match(request.url === self.registration.scope ? 'index.html' : request, { ignoreSearch: true })) || fetch(request); // the folder's own address is the same page
+}
+
+self.addEventListener('install', (event) => event.waitUntil(fetchAll()));
+self.addEventListener('activate', (event) => event.waitUntil(takeOver()));
+self.addEventListener('message', () => self.skipWaiting());
+self.addEventListener('fetch', (event) => {
+  const address = event.request.url.split(/[?#]/)[0];
+  if (RELEASE && event.request.method === 'GET' && address.startsWith(self.registration.scope)) event.respondWith(answer(address === self.registration.scope ? new Request(address) : event.request));
+});

@@ -27,7 +27,9 @@
 .pk-part:last-child { box-shadow: inset 0 calc(-1 * var(--u)) 0 var(--accent); }
 
 /* Grids */
-.pk-body { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 6px 16px 12px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.pk-body { display: flex; flex-direction: column; position: relative; flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 6px 16px 12px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.pk-body > :first-child { margin-top: auto; } /* what does not fill the sheet stands at its foot, near the thumb */
+.pk-body > * { flex: none; }
 .pk-grid { display: grid; gap: 8px; }
 .pk-grid.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .pk-grid.six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -57,7 +59,7 @@
 .pk-key { display: flex; align-items: center; gap: 8px; padding: 0 3px 10px; font-size: 0.875rem; line-height: 1.3; color: var(--mist); }
 
 /* Waiting: a bobber dipping in the water */
-.pk-wait { display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 60%; font-size: 1.0625rem; text-align: center; }
+.pk-wait { display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 100%; font-size: 1.0625rem; text-align: center; }
 .pk-wait .icon, .pk-retry { background: var(--panel); }
 .pk-bob { animation: pk-dip 1400ms steps(6) infinite; }
 @keyframes pk-dip { 50% { transform: translateY(9px); } }
@@ -77,12 +79,13 @@
 .pk-do .seg button:disabled { opacity: 1; }
 .pk-foot .go { flex: 1; width: auto; min-width: 0; height: 64px; }
 .pk-foot .go small { white-space: nowrap; }
+.pk-foot .plus { width: 18px; height: 18px; background: linear-gradient(currentColor, currentColor) 50% / 100% 6px no-repeat, linear-gradient(currentColor, currentColor) 50% / 6px 100% no-repeat; }
 .pk-foot .go:disabled { opacity: 1; color: var(--mist); background: var(--panel); --b: var(--line); --lip: var(--ground); }
-.pk-foot .go:disabled img { opacity: 0.35; }
 
 @media (max-width: 345px) {
   .pk-grid.six { grid-template-columns: repeat(5, minmax(0, 1fr)); } /* six would be narrower than a fingertip */
-  .pk-foot .go img { display: none; } /* the word and the week need the room */
+  .pk-foot .plus { display: none; } /* the word and the week need the room */
+  .pk-foot .go small { white-space: normal; line-height: 1.1; }
 }
 @media (max-height: 700px) {
   .pk-card { height: 112px; padding: 10px 12px; }

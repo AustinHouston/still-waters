@@ -56,6 +56,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PORT = int(os.environ.get('PORT', 8770))
+OFFLINE_KINDS = ('.html', '.js', '.css', '.woff2', '.png', '.webmanifest')  # what the offline copy keeps
 APP_FOLDERS = ('/scripture/', '/garden/')  # the only folders served as pages; server/ holds keys and must never be served
 REFRESH_DAYS = 25  # API.Bible asks for stored text to be refreshed at least every 30 days, so fetch again a little early
 API_BIBLE_MONTHLY_CALLS = 5000  # free Starter plan
@@ -283,6 +284,11 @@ class Handler(SimpleHTTPRequestHandler):
         file = Path(place, 'index.html') if place.endswith('/') else Path(place)
         if not file.is_file():
             return super().send_head()  # its own 404, or the redirect to a folder's address
+        if file.name == 'sw.js':  # the offline copy starts from a list of every file it needs, each with its hash, so it can tell a whole version from half of one
+            kept = [f for f in sorted(file.parent.rglob('*')) if f.suffix in OFFLINE_KINDS and f != file and '@' not in str(f.relative_to(file.parent)) and not f.name.endswith('-test.html') and not f.name.startswith('start-')]
+            files = {f.relative_to(file.parent).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in kept}
+            release = {'version': hashlib.sha256(json.dumps(files).encode()).hexdigest()[:12], 'files': files}
+            return io.BytesIO(self.send_headers(200, 'text/javascript', f'self.RELEASE = {json.dumps(release)};\n'.encode() + file.read_bytes(), {'Cache-Control': 'no-cache'}))
         about = file.stat()
         headers = {'ETag': f'W/"{about.st_mtime_ns:x}-{about.st_size:x}"', 'Cache-Control': 'no-cache'}
         if headers['ETag'] in self.headers.get('If-None-Match', ''):
@@ -523,7 +529,7 @@ class Handler(SimpleHTTPRequestHandler):
                     copy = json.loads(self.body(int(length)))
                     state, verses = copy['state'], copy['verses']
                     places = [*verses['added'], verses['last'] or {}]
-                    good = type(copy['savedAt']) is int and 0 < copy['savedAt'] < 2**53 and state['v'] == 1 and isinstance(state['weeks'], dict) and isinstance(state['days'], dict)
+                    good = type(copy['savedAt']) is int and 0 < copy['savedAt'] < 2**53 and type(copy.get('base', 0)) is int and abs(copy.get('base', 0)) < 2**53 and state['v'] == 1 and isinstance(state['weeks'], dict) and isinstance(state['days'], dict)
                     good = good and verses.keys() == {'added', 'last'} and all(place.keys() <= {'id', 'book', 'chapter', 'first', 'last'} and len(json.dumps(place)) < 200 for place in places)
                 except (ValueError, RecursionError, KeyError, TypeError, AttributeError):  # not JSON, or not in the shape read here
                     good = False
@@ -531,7 +537,9 @@ class Handler(SimpleHTTPRequestHandler):
                     raise ApiError(400, 'bad_state', 'That is not a record this app would send.')
                 row = (person, copy['savedAt'], now.isoformat(timespec='seconds'), json.dumps(copy['state']), json.dumps(copy['verses']))
                 # One statement, so that two copies arriving together cannot pass each other.
-                stored = db.execute('INSERT OR REPLACE INTO record SELECT ?, ?, ?, ?, ? WHERE ? >= (SELECT COALESCE(MAX(saved_at), 0) FROM record WHERE person = ?)', (*row, copy['savedAt'], person)).rowcount
+                # base is the copy this one was made from: if another phone has stored one since, this is refused, and the phone puts the two together.
+                stored = db.execute("""INSERT OR REPLACE INTO record SELECT ?, ?, ?, ?, ? FROM (SELECT COALESCE(MAX(saved_at), 0) AS newest FROM record WHERE person = ?)
+                    WHERE ? >= newest AND COALESCE(?, newest) = newest""", (*row, person, copy['savedAt'], copy.get('base'))).rowcount
                 if not stored:
                     raise ApiError(409, 'stale', 'A newer record is stored here already.')
                 db.execute("""DELETE FROM record WHERE person = :who AND saved_at NOT IN (SELECT saved_at FROM record WHERE person = :who ORDER BY saved_at DESC LIMIT :copies)

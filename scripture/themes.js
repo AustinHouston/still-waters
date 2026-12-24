@@ -108,3 +108,19 @@
 
   window.Themes = { list: LIST.map((theme) => ({ id: theme.id, name: theme.name })), apply: apply, tokens: tokens, phases: PHASES, skies: SKIES, phaseAt: phaseAt };
 })();
+
+// A file that never arrived leaves half an app, or a blank page. It is all loaded once more, and if that does not help the page says so.
+(function () {
+  'use strict';
+  const KEY = 'stillwaters.again';
+  let missing = false;
+  window.addEventListener('error', (e) => { if (e.target.tagName === 'SCRIPT' || e.target.rel === 'stylesheet') missing = true; }, true);
+  window.addEventListener('load', () => {
+    let again = true;
+    try { again = sessionStorage.getItem(KEY) === '1'; if (missing) sessionStorage.setItem(KEY, '1'); else sessionStorage.removeItem(KEY); } catch (e) { /* storage blocked: do not go round and round */ }
+    if (missing && !again) { location.reload(); return; }
+    if (document.querySelector('#view').children.length) return; // what is missing can be done without
+    document.body.innerHTML = '<div class="unloaded"><p>Could not load</p><button class="go frame lip">Try again</button></div>';
+    document.querySelector('.unloaded button').addEventListener('click', () => location.reload());
+  });
+})();

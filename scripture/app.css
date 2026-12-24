@@ -70,6 +70,7 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+html { background: var(--ground); }
 /* The room kept free at the top of every screen. A home-screen app is told 0 by iOS, though the phone still paints over its first few pixels. */
 :root { --top: env(safe-area-inset-top); }
 :root.athome { --top: max(24px, env(safe-area-inset-top)); }
@@ -84,6 +85,12 @@ body {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
 }
+@media (pointer: coarse) { /* a finger held on a tab or a heading is not asking for Safari's preview or its Copy menu; the verses, messages and links stay selectable */
+  a, button { -webkit-touch-callout: none; }
+  body { -webkit-user-select: none; user-select: none; }
+  input, textarea, .vcard .text, .st-words, .ac-url { -webkit-user-select: text; user-select: text; }
+}
+input, textarea { caret-color: var(--accent); }
 ::selection { background: var(--accent); color: var(--mark-ink); }
 button, a { font: inherit; color: inherit; touch-action: manipulation; }
 button { border: 0; background: none; padding: 0; cursor: pointer; }
@@ -114,6 +121,8 @@ img.px[data-sprite^='fish_'], img.px[data-crop]:not(.flat) {
 .frame.lip { box-shadow: var(--frame), inset 0 -6px 0 var(--lip); }
 .frame.lip:active { transform: translateY(2px); box-shadow: var(--frame), inset 0 -3px 0 var(--lip); }
 
+:root[data-theme='paper'] img:is([data-sprite='btn_back'], [data-sprite='btn_next'], [data-sprite='btn_close'], [data-sprite='btn_plus']) { filter: brightness(0.55); } /* cream signs on a cream page */
+:root[data-theme='paper'] .pan img { filter: none; }
 .icon { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .icon[aria-pressed='true'] { background: var(--fill); box-shadow: inset 0 calc(-1 * var(--u)) 0 var(--accent); }
 
@@ -133,8 +142,9 @@ img.px[data-sprite^='fish_'], img.px[data-crop]:not(.flat) {
    full width, more than 10px high. --top keeps everything else clear of it. So this is, always in the colour of what lies under it. A gradient, or a bar that scrolls, does not count. */
 #lid { display: none; position: fixed; z-index: 30; top: 0; left: 0; right: 0; height: max(12px, env(safe-area-inset-top)); background-color: var(--lid, var(--ground)); pointer-events: none; }
 .athome #lid { display: block; } /* set by app.js when it was opened from the home screen */
-body:has(.wall.cabin):has(#practice[hidden]) #lid { background-color: #191621; } /* the roof */
-body:has(#sheet:not([hidden])) #lid, body:has(.st-over) #lid { background-color: color-mix(in srgb, var(--ground) 28%, #040816); } /* behind a sheet */
+body:has(.wall.cabin):has(#practice[hidden]) #lid { --under: #191621; background-color: var(--under); } /* the roof */
+body:has(#sheet:not([hidden])) #app + #lid, body:has(.st-over:not([hidden])) #app + #lid, body:has(.pk:not([hidden])) #app + #lid { background-color: color-mix(in srgb, var(--under, var(--ground)) 28%, #040816); } /* behind a sheet, as dark as the rest of the page there */
+body:has(.aw-won) #app + #lid { background-color: #1b1830; } /* the prize box */
 body:has(#signline:not([hidden])) #lid { background-color: var(--accent); }
 body:has(.unsaved) #lid { background-color: var(--warn); }
 .page { padding: var(--top) 16px 20px; }
@@ -167,6 +177,7 @@ body:has(.unsaved) #lid { background-color: var(--warn); }
 
 /* Today stands in the middle, above the bar: the one he opens the app for. */
 #nav a[data-nav='today'] { justify-self: center; width: 76px; min-height: 72px; margin-top: -14px; gap: 1px; background: var(--panel); box-shadow: inset 0 0 0 var(--u) var(--accent); color: var(--text); font-weight: 600; }
+#nav a[data-nav='today']:not([aria-current='page']) { box-shadow: inset 0 0 0 var(--u) color-mix(in srgb, var(--accent) 45%, var(--panel)); } /* on another screen it steps back, so that one tab looks chosen */
 #nav a[data-nav='today'] img { opacity: 1; }
 #nav a[data-nav='today'][aria-current='page'] { background: var(--fill); font-weight: 700; }
 #nav a[data-nav='today'][aria-current='page']::before { top: 0; left: 0; width: 100%; height: calc(2 * var(--u)); margin: 0; }
@@ -190,7 +201,7 @@ body:has(.unsaved) #lid { background-color: var(--warn); }
 .tag[data-act='ownask'] { opacity: 1; background: var(--ground); }
 .dayhead .tag { margin: 0 12px 13px 0; }
 .wall > .tag { position: absolute; left: 18px; bottom: 18px; z-index: 1; }
-.wall.cabin > .tag { left: auto; right: 16px; bottom: auto; top: calc(var(--top) + 14px); background: rgba(19, 17, 27, 0.6); opacity: 0.8; } /* up in the dark of the roof, off the furniture */
+.wall.cabin > .tag { left: auto; right: 16px; bottom: auto; top: calc(var(--top) + 14px); color: #f4f4f4; background: rgba(19, 17, 27, 0.6); opacity: 0.8; } /* up in the dark of the roof, off the furniture */
 button.tag::after { content: ''; position: absolute; inset: -14px; } /* a bigger place to tap */
 
 /* What day this screen is about, above the picture. */
@@ -229,6 +240,8 @@ button.tag::after { content: ''; position: absolute; inset: -14px; } /* a bigger
 .day.early::after { content: ''; position: absolute; left: calc(50% - 2px); bottom: 14px; width: 4px; height: 4px; background: var(--ghost); }
 .day { position: relative; }
 .day .rev { position: absolute; left: calc(50% + 9px); top: 1px; } /* the net, beside the letter of the review day */
+.halfday { position: relative; display: block; }
+.halfday img + img { position: absolute; inset: 0; clip-path: inset(0 50% 0 0); }
 .day.new .catchmark { animation: land 360ms steps(4) 520ms backwards; }
 
 /* A special fish that has never been landed: light crosses its shadow now and then, and a spark shows at its back. */
@@ -262,8 +275,9 @@ button.tag::after { content: ''; position: absolute; inset: -14px; } /* a bigger
 .vopen { flex: 1; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 56px; padding: 6px 12px 6px 6px; text-align: left; }
 .vrow.tailed .vopen { padding-right: 4px; }
 .vrow { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } /* a row can be held and carried */
+#view .verses:not(.plan):has(.grip) > .vrow:not(:has(.grip)):not(.tailed) > .vopen { padding-right: 30px; } /* one that stays put keeps the handle's room, so that the dots stand in line */
 /* The handle a row is carried by. At the end of a row that only opens, the reach of a finger goes over the pips and only the dots take room. */
-.grip { flex: none; display: grid; justify-items: end; align-items: center; align-self: stretch; width: 44px; min-height: 44px; margin-left: -34px; padding-right: 10px; touch-action: none; cursor: grab; }
+.grip { flex: none; display: grid; justify-items: end; align-items: center; align-self: stretch; width: 44px; min-height: 44px; margin-left: -34px; padding-right: 10px; touch-action: none; cursor: grab; position: relative; z-index: 1; }
 .grip i { width: 10px; height: 16px; background: linear-gradient(90deg, var(--mist) 4px, transparent 4px 6px, var(--mist) 6px); -webkit-mask-image: repeating-linear-gradient(#000 0 4px, transparent 4px 6px); mask-image: repeating-linear-gradient(#000 0 4px, transparent 4px 6px); }
 .grip:focus-visible { outline-offset: -3px; }
 .plan .grip { justify-items: center; margin: 0 -10px 0 0; padding: 0; }
@@ -322,13 +336,10 @@ p.waitmsg { flex-direction: row; align-items: center; }
 /* A week with nothing in it is a place to drop a verse. It is there, unseen, in every week, and shows as soon as the last row has left. */
 .empty { display: grid; place-items: center; min-height: 46px; border: 2px dashed var(--ghost); font-size: 1rem; color: var(--mist); }
 .plan:has(> .vrow:not(.carried), > .gap) > .empty { display: none; }
-.ctl { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: 16px 4px 4px; padding: 6px 8px; background: var(--panel); min-height: 56px; }
 .title.next { padding-top: 26px; font-size: 1.25rem; }
 .vrow.leaving { padding: 0 60px 0 14px; } /* Undo stays clear of where the trash was */
 .vrow.leaving .ref { flex: 1; min-width: 0; font-size: 1.125rem; color: var(--mist); }
 .vrow.leaving .undo { background: var(--fill); }
-.ctl.days h2 { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
-.ctl.days { flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px 6px; } /* the net above its seven days, so each day is a full-size target */
 .daybs { display: flex; align-self: stretch; }
 .dayb { flex: 1; min-width: 0; height: 44px; font-size: 1rem; color: var(--mist); }
 .dayb[aria-pressed='true'] { background: var(--accent); color: var(--mark-ink); font-weight: 700; }
@@ -351,6 +362,7 @@ p.waitmsg { flex-direction: row; align-items: center; }
 .prog label { cursor: pointer; }
 .prog label:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
 .act.sure { background: var(--accent); color: var(--mark-ink); --b: var(--accent-edge); --lip: var(--accent-lip); }
+.act.sure.gone { background: var(--bad); --b: color-mix(in srgb, var(--bad) 45%, #000); --lip: color-mix(in srgb, var(--bad) 72%, #000); } /* it takes something away */
 
 /* The phone refused to save: a line over every screen until it takes one. */
 #saveline { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: calc(52px + var(--top)); padding: var(--top) 12px 0 20px; background: var(--warn); color: var(--mark-ink); font-size: 1rem; font-weight: 600; }
@@ -369,7 +381,7 @@ p.waitmsg { flex-direction: row; align-items: center; }
 /* ---------- lures: his own groups ---------- */
 /* A verse's lures, in the lower right corner of the box its fish is in. Four thirds of a pixel to the pixel: exact on an iPhone's screen. */
 .rigged { position: relative; display: grid; place-items: center; }
-.hooks { position: absolute; z-index: 1; right: 0; bottom: -4px; display: flex; align-items: center; }
+.hooks { position: absolute; z-index: 1; right: var(--bare, 0px); bottom: -4px; display: flex; align-items: center; }
 .hooks img { width: 16px; height: 16px; }
 .hooks img, .lure > img, .ltag img, .colours img { filter: drop-shadow(1px 0 0 var(--ghost)) drop-shadow(-1px 0 0 var(--ghost)) drop-shadow(0 1px 0 var(--ghost)) drop-shadow(0 -1px 0 var(--ghost)); } /* red, purple and brown lures would sink into a daytime panel */
 .hooks img + img { margin-left: -3px; }
@@ -431,12 +443,12 @@ p.ltie { font-weight: 500; color: var(--mist); }
 
 /* ---------- history ---------- */
 /* Two halves of one bar, laid out alike: a number over its word, and at the right end the tag or the arrow that belongs to that half. */
-.tally { display: grid; grid-template-columns: 1fr 1fr; margin: 16px 4px 4px; background: var(--panel); }
+.tally { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 16px 4px 4px; background: var(--panel); }
 .tally li + li { border-left: var(--u) solid var(--line); }
-.tally li:first-child, .tally button { display: grid; grid-template-columns: 1fr auto; align-content: center; gap: 4px 8px; width: 100%; height: 100%; min-height: 64px; padding: 10px 12px 10px 14px; text-align: left; }
-.tally b { font-size: 1.5rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tally li:first-child, .tally button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 4px 8px; width: 100%; height: 100%; min-height: 64px; padding: 10px 12px 10px 14px; text-align: left; }
+.tally b { font-size: min(1.5rem, 6.4vw); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tally small { font-size: 0.9375rem; font-weight: 500; }
-.tally span { grid-row: 2; font-size: 0.875rem; line-height: 1.15; color: var(--mist); white-space: nowrap; }
+.tally span { grid-row: 2; font-size: min(0.875rem, 4.2vw); line-height: 1.15; color: var(--mist); }
 .tally .tag, .tally img { grid-area: 1 / 2 / span 2; align-self: center; justify-self: end; }
 .tally .tag { height: auto; }
 .tally button:active { background: var(--fill); }
@@ -446,7 +458,7 @@ p.ltie { font-weight: 500; color: var(--mist); }
 #view.barred.cut-bottom { -webkit-mask-image: linear-gradient(#000 calc(100% - 34px), transparent); mask-image: linear-gradient(#000 calc(100% - 34px), transparent); }
 .seg.views { width: 100%; }
 .seg.views button { flex: 1; min-width: 0; padding: 0 2px; font-size: min(1rem, 5vw); font-weight: 600; }
-.seg.views button[aria-pressed='true'] { background: var(--accent); color: var(--mark-ink); font-weight: 700; box-shadow: none; }
+.seg.views button[aria-pressed='true'] { font-weight: 700; }
 /* What the marks mean, in one quiet line under the switch. */
 .key { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px clamp(9px, 4.2vw, 16px); min-height: 22px; margin: 4px 4px 14px; font-size: 0.8125rem; line-height: 1.2; color: var(--mist); }
 .key li { display: flex; align-items: center; gap: 5px; }
@@ -468,8 +480,10 @@ p.ltie { font-weight: 500; color: var(--mist); }
    and a day from before there was anything to miss a thin outline. One to come has no box. */
 .cell.met, .mini .met { background: var(--foam); }
 .cell.part, .mini .part { box-shadow: inset 0 0 0 2px var(--foam); }
-.cell.missed, .mini .missed { background: var(--fill); }
-.cell.before, .mini .before { box-shadow: inset 0 0 0 1px var(--line); }
+.cell.missed { background: var(--fill); }
+.mini .missed { background: var(--ghost); } /* no number on it, so it has to be seen by itself */
+.cell.before { box-shadow: inset 0 0 0 1px var(--line); }
+.mini .before { box-shadow: inset 0 0 0 1px var(--ghost); }
 .cell.part, .cell.missed, .cell.now { color: var(--text); }
 .cell.met { color: var(--mark-ink); font-weight: 600; }
 .cell.today { outline: var(--u) solid var(--accent); outline-offset: 1px; font-weight: 700; }
@@ -496,7 +510,7 @@ p.ltie { font-weight: 500; color: var(--mist); }
 .stepper h2 { min-width: 74px; font-size: 1.625rem; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .sums { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px; padding: 2px 4px 6px; font-size: 0.875rem; color: var(--mist); font-variant-numeric: tabular-nums; }
 .sums b { font-size: 1.0625rem; color: var(--text); }
-.catches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 0; }
+.catches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
 .catch { display: grid; justify-items: center; align-content: start; gap: 6px; width: 100%; min-height: 88px; padding: 12px 2px 8px; }
 .catch .ref { font-size: 0.875rem; line-height: 1.2; text-align: center; text-wrap: balance; color: var(--mist); }
 .catch.keeper .ref { color: var(--text); }
@@ -541,7 +555,7 @@ button.month:active { background: var(--panel); }
 }
 .pbar { display: flex; align-items: center; gap: 8px; padding: 11px 14px 6px 10px; }
 .steps { flex: 1; }
-.steps button { flex: 1; min-width: 0; padding: 0 2px; font-size: 0.9375rem; font-weight: 600; }
+.steps button { flex: 1; min-width: 0; padding: 0 2px; font-size: min(0.9375rem, 4vw); font-weight: 600; }
 .seg { display: flex; justify-self: center; background: var(--panel); }
 .seg button { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0 6px; color: var(--mist); }
 .seg button img { opacity: 0.6; } /* only the pictures are dimmed; words stay readable */
@@ -569,18 +583,20 @@ button.month:active { background: var(--panel); }
 .side { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 12px 16px 4px; background: var(--paper); color: var(--ink); backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .side.frame { --b: var(--shade); }
 .side.tell { transform: rotateY(180deg); }
+/* The side turned away is taken out once it is edge on: on an iPhone the lures on it would show through, mirrored, over the verse. */
+.turner.turned .ask, .turner:not(.turned) .tell { visibility: hidden; transition: visibility 0s 95ms; }
 .chead { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .chead .grow { flex: 1; }
-.ver { min-width: 44px; height: 44px; margin-right: -8px; padding: 0 8px; font-size: 0.875rem; font-weight: 600; letter-spacing: 0.04em; color: #574b52; }
+.ver { min-width: 48px; height: 44px; margin-right: -8px; padding: 0 8px; font-size: 0.875rem; font-weight: 600; letter-spacing: 0.04em; color: #574b52; }
 /* What to do with this side of the card. The card itself does the same; this is the part that can be read and reached. */
 .cue { flex: none; min-height: 44px; font-size: 0.9375rem; font-weight: 500; color: #574b52; }
 .card .ref, .vcard .ref { font-size: 1.3125rem; font-weight: 600; }
 .species { font-size: 0.875rem; line-height: 1.5; color: #574b52; }
 .note { font-size: 0.8125rem; line-height: 1.35; padding: 8px 0 0; opacity: 0.8; }
 .ctext { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; margin: 0 -6px; padding: 6px; scrollbar-width: thin; scrollbar-color: var(--shade) transparent; }
-.ctext p { margin: auto 0; font-family: var(--font-verse); font-size: 1.5625rem; line-height: 1.6; text-wrap: pretty; }
-.ctext.long p { font-size: 1.3125rem; }
-.ctext.xlong p { font-size: 1.125rem; line-height: 1.55; }
+.ctext p { margin: auto 0; font-family: var(--font-verse); font-size: calc(1.5625rem * var(--more, 1)); line-height: 1.6; text-wrap: pretty; }
+.ctext.long p { font-size: calc(1.3125rem * var(--more, 1)); }
+.ctext.xlong p { font-size: calc(1.125rem * var(--more, 1)); line-height: 1.55; }
 .vn { font-family: var(--font-ui); font-size: 0.75rem; font-weight: 500; color: #6e5f4c; vertical-align: 0.35em; line-height: 1; }
 .ctext.gaps p { line-height: 1.75; }
 .w { border-bottom: 2px solid transparent; transition: color 240ms ease-out, border-color 240ms ease-out, background-color 160ms ease-out; }
@@ -592,7 +608,7 @@ button.month:active { background: var(--panel); }
 .w.saying { background: rgb(0 0 0 / 0.12); }
 .nb > .w { display: inline-block; line-height: 1.3; }
 .nb .rest { white-space: pre; }
-.front { flex: 1; min-height: 0; display: grid; place-content: center; justify-items: center; gap: 18px; text-align: center; }
+.front { flex: 1; min-height: 0; display: grid; grid-auto-rows: max-content; place-content: safe center; justify-items: center; gap: 18px; overflow-y: auto; text-align: center; }
 .front .ref { font-size: 2.125rem; line-height: 1.15; text-wrap: balance; }
 .opening { max-height: 8em; overflow-y: auto; font-family: var(--font-verse); font-size: 1.375rem; line-height: 1.45; text-wrap: balance; }
 .opening:empty { display: none; }
@@ -616,7 +632,9 @@ button.month:active { background: var(--panel); }
 @media (max-height: 660px) { .rillwrap { margin-bottom: -26px; } .rillwrap .undo { bottom: 30px; } .working .rillwrap { margin-bottom: 0; } }
 @media (max-width: 350px) {
   .pbar { gap: 2px; padding-right: 8px; }
-  .steps button { font-size: 0.8125rem; }
+  .steps button { font-size: min(0.8125rem, 3.9vw); }
+  .tally .tag, .tally .tag[data-act='ownask'] { padding: 2px 4px; font-size: 0.75rem; }
+  .tally li:first-child, .tally button { padding: 10px 8px; }
   .side .chead .ref { font-size: 1.125rem; }
   .tools { gap: 8px; }
   .tools button { padding: 0 2px; font-size: 0.9375rem; }
@@ -645,7 +663,7 @@ button.month:active { background: var(--panel); }
 .rillwrap { position: relative; z-index: 1; flex: none; margin-top: -36px; pointer-events: none; } /* the fish leaps up in front of the row above */
 .rillwrap .undo { pointer-events: auto; }
 .undo { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 12px; background: var(--panel); font-size: 0.9375rem; font-weight: 600; }
-.rillwrap .undo { position: absolute; right: 22px; bottom: 6px; }
+.rillwrap .undo { position: absolute; right: 22px; bottom: 6px; box-shadow: inset 0 0 0 2px var(--line); }
 .finfoot { flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 20px 18px; }
 .finfoot .undo { height: 60px; }
 .pfoot { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; padding: 8px 26px 18px; }
@@ -653,6 +671,7 @@ button.month:active { background: var(--panel); }
 .big img { margin: -3px 0 -2px; }
 .big.again { background: var(--panel); --b: var(--line); --lip: var(--ground); }
 .big.got { color: var(--mark-ink); background: var(--good); --b: var(--good-edge); --lip: var(--good-lip); }
+.unfinished .big.got { color: var(--text); background: var(--panel); --b: var(--good); --lip: var(--ground); } /* in an exercise with words still to go: there, but not calling */
 
 /* The end of a session: back at the dock with the catch. */
 .finview { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -694,6 +713,12 @@ button.month:active { background: var(--panel); }
 .sacts { display: flex; flex-wrap: wrap; gap: 14px; }
 .sacts > * { flex: 1 1 auto; white-space: nowrap; }
 .sacts:empty { display: none; }
+.rank { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rank .act { width: 48px; padding: 0; justify-content: center; }
+.rank .act:disabled { opacity: 0.4; }
+.rank .up img { transform: rotate(90deg); }
+.rank .down img { transform: rotate(-90deg); }
+.unloaded { position: fixed; inset: 0; display: grid; place-content: center; gap: 20px; padding: 24px; text-align: center; }
 .sfoot .act, .watered { min-height: 48px; }
 .watered { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 1rem; font-weight: 600; color: var(--mist); }
 .shead { display: flex; align-items: center; gap: 10px; min-height: 44px; }
@@ -740,7 +765,7 @@ button.month:active { background: var(--panel); }
 .cabin .hang { position: absolute; }
 .along { position: absolute; inset: 0; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; } /* the room is wider than the screen */
 .along::-webkit-scrollbar { display: none; }
-.pan { position: absolute; z-index: 4; bottom: 20px; width: 48px; height: 48px; display: grid; place-items: center; background: var(--ground); }
+.pan { position: absolute; z-index: 4; bottom: 20px; width: 48px; height: 48px; display: grid; place-items: center; background: #2b2230; --b: #6b4a35; --lip: #17121d; } /* of the room's own wood, not of the lake */
 .pan.left { left: 16px; }
 .pan.right { right: 16px; }
 .wplus ~ .pan.right { right: 88px; }
@@ -829,4 +854,4 @@ button.month:active { background: var(--panel); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 @media (max-height: 600px) { .starter { display: none; } }
-.tally .tag[data-act='ownask'] { align-self: center; height: auto; min-height: 44px; } /* its own size, not the row's */
+.tally .tag[data-act='ownask'] { width: auto; height: auto; min-height: 0; padding: 4px 6px; } /* its own size, not the row's */

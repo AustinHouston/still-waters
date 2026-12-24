@@ -2,7 +2,7 @@
 // Every verse is a fish under the dock; getting it right lands it.
 // The fish are real freshwater species, drawn in fish-1.js to fish-6.js (window.FISH).
 // A caught fish keeps growing as its verse is practiced, and the best can be hung in the cabin.
-// Four screens: Today (the dock), History (weeks, months, year), Trophies (the cabin) and Add (next week, this week and his lures), with settings off Add.
+// The screens: Today (the dock), History (weeks, months, year), Trophies (the cabin) and Add (next week, this week and his lures), with Awards beside them and Settings off Today.
 //
 // All state is one plain JSON object (see seed()). It is saved through store.load/store.save, which hand it to persist.js.
 (function () {
@@ -101,6 +101,7 @@
   const SCENE_MIN = 184;   // the least height, in CSS px, that keeps the man and the lantern in the picture
   const SCENE_LEAST = 170; // and on a short phone, where the man's hat meets the top
   const TEXT_MOST = 1.3;   // the largest step up in text size
+  const VERSE_MOST = 2;    // and for the verses themselves, which can scroll
   const TICK_MS = 250;
   const IDLE_MS = 10 * 60 * 1000; // a session left alone this long past midnight is over; one in use finishes on the day it began
   // What the canvases need per phase. Water and page colours are tokens in app.css. wall is the shade laid over the trophy wall's wood.
@@ -524,7 +525,13 @@
     const own = luresOf(id);
     return !own.length ? '' : '<span class="hooks" role="img" aria-label="' + esc(saidLures(id)) + '">' + own.slice(0, LURE_MARKS).map((l) => lureImg(l.lure, 1)).join('') + (own.length > LURE_MARKS ? '<b>+' + (own.length - LURE_MARKS) + '</b>' : '') + '</span>';
   }
-  function withLures(id, fish) { const marks = lureMarks(id); return marks ? '<span class="rigged">' + fish + marks + '</span>' : fish; }
+  function withLures(id, fish) { // hooked to the fish itself: a small one leaves part of its picture empty
+    const marks = lureMarks(id);
+    const scale = Number((/data-scale="(\d+)"/.exec(fish) || [0, 1])[1]);
+    const box = fishBox(fishOf(id));
+    const bare = (PX.size(fishOf(id)).w - box.x - box.w) * scale;
+    return marks ? '<span class="rigged"' + (bare > 0 ? ' style="--bare:' + bare + 'px"' : '') + '>' + fish + marks + '</span>' : fish;
+  }
   function lureImg(lure, scale) { return sp(sprite(lure, 'bobber'), scale); }
   function lureWord(lure) { return LURES.find((l) => l[0] === lure)[1]; }
   function tie(id, group, on) {
@@ -572,6 +579,7 @@
     const body = parseFloat(getComputedStyle(p).fontSize) || 17;
     p.remove();
     root.style.fontSize = Math.round(1600 * Math.min(TEXT_MOST, Math.max(1, body / 17))) / 100 + 'px';
+    root.style.setProperty('--more', Math.max(1, Math.min(VERSE_MOST, body / 17) / TEXT_MOST)); // the verses go on from there
   }
 
   // ---------- the clock ----------
@@ -1233,7 +1241,7 @@
     const fix = state.session ? null : view.querySelector('canvas.wfix');
     if (fix) drawFixtures(fix, now);
     const room = state.session ? null : view.querySelector('canvas.room');
-    if (room) drawRoom(room, now);
+    if (room && !sheetView) drawRoom(room, now); // nor does the cabin behind an open sheet
   }
 
   // ---------- small HTML helpers ----------
@@ -1285,7 +1293,7 @@
       const name = img.dataset.shade;
       const size = PX.size(name);
       const k = Number(img.dataset.scale);
-      const color = img.dataset.tone === 'paper' ? '#9a7f48' : tok.ghost;
+      const color = img.dataset.tone === 'paper' ? '#9a7f48' : img.dataset.tone === 'mark' ? getComputedStyle(root).getPropertyValue('--mark-ink').trim() : tok.ghost; // paper: a shape on the card; mark: a sign on a bright button
       if (img.dataset.late && !layers['url|' + name + '|' + color]) late.push(img); else img.src = shadowURL(name, color);
       img.width = size.w * k;
       img.height = size.h * k;
@@ -1350,7 +1358,7 @@
     const tail = (wait === 'error' && !gone ? '<button class="undo" data-act="retry" data-id="' + id + '" aria-label="Retry ' + esc(refOf(id)) + '">Retry</button>' : '') + (o.tail || '');
     const mark = wait === 'error' ? '<span></span>' : wait ? sp('bobber', 2) : pipsHTML(id);
     const under = gone ? '<small class="own">No such verse</small>' : (o.tail ? mark : '') + (ownVersion(id) ? '<small class="own">' + ownVersion(id) + '</small>' : '');
-    const grip = !o.move ? '' : '<button class="grip" data-act="grip" data-id="' + id + '" data-week="' + o.move + '" aria-label="Move ' + esc(refOf(id)) + ', with the up and down arrow keys"><i></i></button>';
+    const grip = !o.move ? '' : '<button class="grip" data-act="grip" data-id="' + id + '" data-week="' + o.move + '" role="slider" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="' + o.of + '" aria-valuenow="' + (o.of - o.at) + '" aria-valuetext="' + (o.at + 1) + ' of ' + o.of + '" aria-label="Place of ' + esc(refOf(id)) + ' in the week"><i></i></button>';
     const edge = tierOf(id) !== 'common' && found(id) ? ' ' + tierOf(id) : ''; // a gold or brass frame once it has been landed
     return '<li class="vrow frame' + edge + (o.fresh ? ' fresh' : '') + (o.done ? ' done' : '') + (tail ? ' tailed' : '') + (wait ? ' wait' : '') + '"' + (o.move ? ' data-id="' + id + '" data-week="' + o.move + '"' : '') + '>' + (o.tail ? grip : '') + '<button class="vopen" data-act="open" data-id="' + id + '"' + (o.week ? ' data-week="' + o.week + '"' : '') + ' aria-label="' + esc(said) + '">'
       + withLures(id, fishImg(id, 2, o.colour && !wait)) + '<span><span class="ref' + (/^(\d )?\S+/.exec(refOf(id))[0].length > 11 ? ' slim' : '') + '">' + refHTML(refOf(id)) + '</span>' + (under ? '<span class="under">' + under + '</span>' : '') + '</span>' + (o.tail ? '' : mark) + '</button>' + tail + (o.tail ? '' : grip) + '</li>';
@@ -1374,9 +1382,9 @@
       const early = !done && d < first; // before he began there was nothing to miss
       const review = i === state.reviewDay && reviewIds(d).length > 0;
       const cls = 'day' + (isToday ? ' today' : '') + (d > t ? ' future' : '') + (early ? ' early' : '') + (isToday && fresh ? ' new' : '');
-      const label = DAY_NAMES[i] + (done ? ', goal met' : d > t || early ? '' : ', not met') + (review ? ', review day' : '');
+      const label = DAY_NAMES[i] + (done ? ', goal met' : d > t || early ? '' : dayKind(d, first) === 'part' ? ', some done' : ', not met') + (review ? ', review day' : '');
       out += '<li class="' + cls + '" aria-label="' + label + '"><span class="d">' + DAY_LETTERS[i] + '</span>'
-        + sp(done ? 'hook_fish' : 'hook', 3, 'catchmark')
+        + dayMark(isToday && !done ? 'missed' : dayKind(d, first), 3, 'catchmark')
         + (review ? sp('net', 1, 'rev') : '') + '</li>';
     }
     return out + '</ol>';
@@ -1392,7 +1400,7 @@
     const own = lit ? ids.filter((id) => !older.includes(id)) : weekIds(t); // before the day is met, with the ones still waiting for their text
     // A shadow until it is landed today; a kept fish that review brings back is known already, so it shows its colours.
     const week = weekIds(t);
-    const row = (id) => rowHTML(id, { done: gotToday(id), colour: gotToday(id) || (isKeeper(id) && !own.includes(id)), move: own.length > 1 && own.includes(id) && week.includes(id) ? iso(weekStart(t)) : '' }); // only the week's own have an order
+    const row = (id) => rowHTML(id, { done: gotToday(id), colour: gotToday(id) || (isKeeper(id) && !own.includes(id)), move: own.length > 1 && own.includes(id) && week.includes(id) ? iso(weekStart(t)) : '', at: week.indexOf(id), of: week.length }); // only the week's own have an order
     let rows = own.map(row).join('');
     if (review.length) { // the review fish share one net, right under the week, which opens in place
       const got = review.filter(gotToday).length;
@@ -1406,7 +1414,7 @@
       + '<div class="deep">' + stripHTML() + (newHere() && !Object.keys(state.days).length && own.length > 1 ? '<p class="starter">' + own.length + ' verses to start with</p>' : '') + '<ul class="verses' + (count > 3 ? ' tight' : '') + (count > 4 ? ' many' : '') + '" data-week="' + iso(weekStart(t)) + '">' + rows + '</ul></div></div>';
     cta.innerHTML = ids.length
       ? '<button class="go frame lip' + (lit ? ' quiet' : '') + '" data-act="go">' + sp(sprite('btn_rod', 'btn_play'), 2) + 'Go fishing</button>'
-      : rows ? '' : '<button class="go frame lip" data-act="add" data-week="' + iso(weekStart(t)) + '">' + sp(sprite('nav_add', 'btn_plus'), 2) + 'Add a verse</button>'; // nothing to fish for yet
+      : rows ? '' : '<button class="go frame lip" data-act="add" data-week="' + iso(weekStart(t)) + '">' + shade('btn_plus', 2, 'mark') + 'Add a verse</button>'; // nothing to fish for yet
   }
 
   // The rows come first: when they need more room than the screen has left, the scene gives up some sky.
@@ -1449,7 +1457,7 @@
       const gone = leaving.find((l) => l.key === key && l.id === id);
       const at = ' data-id="' + id + '" data-week="' + key + '"';
       if (gone) return '<li class="vrow frame leaving" data-id="' + id + '" style="min-height:' + gone.h + 'px"><span class="ref">' + refHTML(refOf(id)) + '</span><button class="undo" data-act="putback"' + at + ' aria-label="Undo: keep ' + esc(refOf(id)) + '">' + sp('btn_back', 1) + 'Undo</button></li>';
-      return rowHTML(id, { colour: found(id), week: key, move: key, fresh: !!justAdded && justAdded.key === key && justAdded.id === id, tail: '<button class="icon" data-act="remove"' + at + ' aria-label="Remove ' + esc(refOf(id)) + '">' + sp('btn_trash', 2) + '</button>' });
+      return rowHTML(id, { colour: found(id), week: key, move: key, at: ids.indexOf(id), of: ids.length, fresh: !!justAdded && justAdded.key === key && justAdded.id === id, tail: '<button class="icon" data-act="remove"' + at + ' aria-label="Remove ' + esc(refOf(id)) + '">' + sp('btn_trash', 2) + '</button>' });
     }).join('')
       + '<li class="empty">' + (planned ? 'Drag a verse here' : 'No verses yet') + '</li></ul>'; // seen only while the week holds nothing
   }
@@ -1525,8 +1533,8 @@
     const to = [next, now].find((k) => rowsOf(k).length < MAX_PER_WEEK);
     view.innerHTML = '<div class="page"><header class="phead"><h1 class="title">Add</h1>'
       + '<a class="icon" href="#settings" aria-label="Settings">' + sp('btn_gear', 2) + '</a></header>'
-      + '<button class="go frame lip addone" data-act="addfirst"' + (to ? ' aria-label="Add a verse, ' + weekName(to).toLowerCase() + '">' + sp(sprite('nav_add', 'btn_plus'), 2) + 'Add a verse' : ' disabled>Both weeks are full') + '</button>'
-      + weeks.map((k, i) => '<section><h2 class="title next">' + weekName(k) + (i < 2 ? '<small>' + rangeLabel(parse(k)) + '</small>' : '') + '</h2>' + weekRows(k, planned) + '</section>').join('')
+      + '<button class="go frame lip addone" data-act="addfirst"' + (to ? ' aria-label="Add a verse, ' + weekName(to).toLowerCase() + '">' + shade('btn_plus', 2, 'mark') + 'Add a verse' : ' disabled>Both weeks are full') + '</button>'
+      + weeks.map((k, i) => '<section><h2 class="title next">' + weekName(k) + (i < 2 ? ' <small>' + rangeLabel(parse(k)) + '</small>' : '') + '</h2>' + weekRows(k, planned) + '</section>').join('')
       + tackleHTML() + '</div>';
     cta.innerHTML = '';
     justAdded = null;
@@ -1591,7 +1599,7 @@
       + (importSaid ? '<p role="alert">' + esc(importSaid) + '</p>' : '')
       + (!state.sample ? '' : !confirming ? '<p>These days, fish and trophies started as a sample.</p><div class="sacts"><button class="act frame lip" data-act="own">Start my own</button></div>'
         : '<p id="ownsure">This clears every day, fish, trophy and award so far, and the past weeks. This week, next week, your lures and your settings stay.</p>'
-          + '<div class="sacts"><button class="act frame lip" data-act="ownno">Cancel</button><button class="act frame lip sure" data-act="ownyes" aria-describedby="ownsure">Clear and start</button></div>');
+          + '<div class="sacts"><button class="act frame lip" data-act="ownno">Cancel</button><button class="act frame lip sure gone" data-act="ownyes" aria-describedby="ownsure">Clear and start</button></div>');
   }
   function drawProgress(focus) {
     const box = view.querySelector('.prog');
@@ -1672,7 +1680,7 @@
         + '<article class="vcard frame"><div class="chead"><div><h2 class="ref">' + refHTML(v.ref) + '</h2><p class="species">' + (seen ? esc(fishName(id)) + tierTag(tierOf(id)) : '') + '</p></div>'
         + tagHTML(t, sheetView.note) + '</div>' + (sheetView.note ? noteHTML(t) : '') + lackHTML(t)
         + (t.pending ? waitHTML(id) : '<p class="text' + sizeCls(t.text) + '">' + plainHTML(id, t) + '</p>') + '</article></div>'
-        + '<div class="sfoot">' + (sheetView.full ? '<p class="watered">' + WALL_FULL + '</p>' : '') + '<div class="sacts">' + waterHTML(id)
+        + '<div class="sfoot">' + (sheetView.full ? '<p class="watered">' + WALL_FULL + '</p>' : '') + '<div class="sacts">' + placeHTML(id) + waterHTML(id)
         + (!keeper ? '' : '<button class="act frame lip" data-act="mount">' + (onWall(id) ? 'Take down' : 'Hang in cabin') + '</button>')
         + (keeper && route === 'trophies' && onWall(id) ? '<button class="act frame lip" data-act="move">Move</button>' : '') + '</div>'
         + (t.pending ? '' : '<button class="go frame lip" data-act="practice" aria-label="Practice ' + esc(v.ref) + '">' + sp(sprite('btn_rod', 'btn_play'), 2) + 'Practice</button>') + '</div></div>';
@@ -1720,7 +1728,7 @@
     const on = (id) => (group ? isTied(id, group) : id === verse);
     const back = sheetView;
     if (back) back.top = sheet.querySelector('.sbody').scrollTop;
-    openSheet({ kind: 'lure', group: group || null, draft: group ? null : { lure: free[0], name: '', verse: verse || null }, typed: null, sure: false, ids: mine.filter(on).concat(mine.filter((id) => !on(id))), back: back });
+    openSheet({ kind: 'lure', group: group || null, draft: group ? null : { lure: free[0], name: '', verse: verse || null }, typed: null, sure: false, born: !group, ids: mine.filter(on).concat(mine.filter((id) => !on(id))), back: back });
     if (!group) sheet.querySelector('.naming').focus({ preventScroll: true });
   }
   function lureOpen() { return state.lures.find((l) => l.id === sheetView.group) || sheetView.draft; }
@@ -1738,8 +1746,8 @@
     return lureImg(l.lure, 3) + '<input class="naming" type="text" maxlength="' + LURE_NAME_MOST + '" value="' + esc(sheetView.typed === null ? l.name : sheetView.typed) + '" placeholder="Name, like Hope" aria-label="Name of this lure" autocomplete="off" enterkeyhint="done">' + shut + '</div>'
       + body + '<div class="colours" role="group" aria-label="Lure">' + colours + '</div>'
       + (rows ? '<div class="ltie"><h2>Tie it to</h2>' + (sheetView.ids.length > 1 ? sortHTML() : '') + '</div><ul class="chips">' + rows + '</ul>' : '<p class="ltie">Verses you add can be tied to it.</p>') + '</div>'
-      + '<div class="sfoot">' + (sheetView.sure ? '<p id="luresure" class="watered">Remove ' + esc(l.name) + '? The verses stay.</p><div class="sacts"><button class="act frame lip" data-act="lurekeep">Cancel</button><button class="act frame lip sure" data-act="luregone" aria-describedby="luresure">Remove</button></div>'
-        : '<div class="sacts">' + (isNew ? '' : '<button class="act frame lip" data-act="lureask">Remove</button>') + '<button class="act frame lip sure" data-act="luredone">Done</button></div>') + '</div>';
+      + '<div class="sfoot">' + (sheetView.sure ? '<p id="luresure" class="watered">Remove ' + esc(l.name) + '? The verses stay.</p><div class="sacts"><button class="act frame lip" data-act="lurekeep">Cancel</button><button class="act frame lip sure gone" data-act="luregone" aria-describedby="luresure">Remove</button></div>'
+        : '<div class="sacts">' + (isNew || sheetView.born ? '' : '<button class="act frame lip" data-act="lureask">Remove</button>') + '<button class="act frame lip sure" data-act="luredone">Done</button></div>') + '</div>';
   }
   function makeLure() { // the draft becomes one of his lures; without a name it goes by its colour
     const d = sheetView.draft;
@@ -1815,6 +1823,18 @@
     const next = GROW_DAYS.find((need) => need > days);
     return next ? 'Next size in ' + plural(next - days) : 'Full size';
   }
+  // On Add, the sheet of a planned verse can do what dragging its row does.
+  function plannedIn(id) { return [today(), addDays(today(), 7)].map((d) => iso(weekStart(d))).find((key) => rowsOf(key).includes(id) && !isLeaving(key, id)); }
+  function placeHTML(id) {
+    const key = route === 'add' && plannedIn(id);
+    if (!key) return '';
+    const rows = rowsOf(key);
+    const at = rows.indexOf(id);
+    const next = iso(weekStart(addDays(today(), 7)));
+    return (rows.length < 2 ? '' : '<div class="rank"><button class="act frame lip up" data-act="up" aria-label="Move up"' + (at ? '' : ' disabled') + '>' + sp('btn_back', 2) + '</button><span>' + (at + 1) + ' of ' + rows.length + '</span>'
+      + '<button class="act frame lip down" data-act="down" aria-label="Move down"' + (at < rows.length - 1 ? '' : ' disabled') + '>' + sp('btn_back', 2) + '</button></div>')
+      + (key === next || noRoom(id, key, next) ? '' : '<button class="act frame lip" data-act="later" aria-label="Move ' + esc(refOf(id)) + ' to next week">Next week</button>');
+  }
   // In the sheet of a verse that is not in this week: one press puts it back in the water. The line that answers takes the same room.
   function waterHTML(id) {
     const ids = weekIds(today());
@@ -1854,9 +1874,13 @@
     return d > today() ? 'future' : rec && rec.met ? 'met' : rec && rec.got.length ? 'part' : d < from ? 'before' : +d === +today() ? 'now' : 'missed';
   }
   // What the marks mean, made of the marks themselves. Each day says the same in words to a screen reader.
+  function dayMark(kind, scale, cls) { // some done is half a fish on its hook, as half a dot is half a step
+    if (kind !== 'part') return sp(kind === 'met' ? 'hook_fish' : 'hook', scale, cls);
+    return '<span class="halfday">' + sp('hook', scale) + sp('hook_fish', scale) + '</span>';
+  }
   function keyHTML() {
     const days = [['met', 'Done'], ['part', 'Some done'], ['missed', 'Missed'], ['now today', 'Today']];
-    const marks = histView === 'weeks' ? [[sp('hook_fish', 2), 'Done'], [sp('hook', 2), 'Not done']]
+    const marks = histView === 'weeks' ? [[dayMark('met', 2), 'Done'], [dayMark('part', 2), 'Some done'], [dayMark('missed', 2), 'Not done']]
       : days.map((k) => [histView === 'months' ? '<i class="cell ' + k[0] + '"></i>' : '<span class="mini"><i class="' + k[0] + '"></i></span>', k[1]]);
     return '<ul class="key" aria-hidden="true">' + marks.map((m) => '<li>' + m[0] + m[1] + '</li>').join('') + '</ul>';
   }
@@ -1908,7 +1932,7 @@
         const at = iso(d);
         const cls = 'day' + (+d === +t ? ' today' : '') + (d > t ? ' future' : '') + (d < first && !met(d) ? ' early' : '');
         const said = ' aria-label="' + dateLabel(d) + ', ' + DAY_WORD[dayKind(d, first)] + '"';
-        const mark = '<span class="d">' + l + '</span>' + sp(met(d) ? 'hook_fish' : 'hook', 2);
+        const mark = '<span class="d">' + l + '</span>' + dayMark(dayKind(d, first), 2);
         if (d > t) return '<li class="' + cls + '"' + said + '>' + mark + '</li>';
         const on = !!dayOpen && dayOpen.key === at;
         open = open || on;
@@ -2278,7 +2302,7 @@
         ? '<button class="nomount"' + bare + ' data-act="hang" aria-label="Hang a fish on the wall">' + sp('btn_plus', 3) + '</button>'
         : boardHTML(bare);
     } else if (caughtIds().some((id) => !onWall(id))) {
-      wall.insertAdjacentHTML('beforeend', '<button class="wplus frame lip" data-act="hang" aria-label="Hang another fish">' + sp('btn_plus', 2) + '</button>');
+      wall.insertAdjacentHTML('beforeend', '<button class="wplus frame lip" data-act="hang" aria-label="Hang another fish">' + shade('btn_plus', 2, 'mark') + '</button>');
     }
     if (state.sample && !moving) wall.insertAdjacentHTML('beforeend', sampleTag());
     box.insertAdjacentHTML('beforeend', html);
@@ -2657,6 +2681,38 @@
   // ---------- opening and closing what covers the screen ----------
   // Practice and the sheets each put one entry in the browser's history, so Back closes them and nothing underneath moves.
   let covered = false;   // our entry is on the history stack
+  // From an iPhone's home screen there is no Back button, and Safari's own swipe back leaves a picture of the old screen that swallows the next tap.
+  // So there the app keeps no history at all, and answers that swipe itself; the same goes for pulling a sheet down.
+  const APP = window.navigator.standalone === true;
+  const BRINK = 24;      // how near the left edge a swipe back begins
+  const FAR = 70;        // and how far it has to go
+  nav.addEventListener('click', (e) => {
+    const a = e.target.closest('a');
+    if (a && a.hash === '#' + route) { e.preventDefault(); view.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' }); }
+  });
+  if (APP) {
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest('a[href^="#"]');
+      if (a && !e.defaultPrevented) { e.preventDefault(); window.location.replace(a.hash); }
+    });
+    let from = null;
+    document.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      const grip = e.target.closest('.shead, .st-head, .pk-head');
+      from = e.touches.length > 1 || (t.clientX > BRINK && !grip) ? null : { x: t.clientX, y: t.clientY, grip: !!grip };
+    }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      const t = e.changedTouches[0];
+      const dx = from ? t.clientX - from.x : 0;
+      const dy = from ? t.clientY - from.y : 0;
+      const back = from && ((from.x <= BRINK && dx > FAR && dx > Math.abs(dy) * 1.5) || (from.grip && dy > FAR && dy > Math.abs(dx) * 1.5));
+      from = null;
+      if (!back || carry || drag) return;
+      const up = view.querySelector('.phead a[aria-label^="Back"]');
+      if (up && !state.session && !document.querySelector('.st-over:not([hidden]), .pk:not([hidden]), #sheet:not([hidden]), dialog[open]')) window.location.replace(up.hash);
+      else (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    }, { passive: true });
+  }
   let skipPops = 0;      // Backs we asked for ourselves, after closing from a button
   let touchedAt = 0;     // when practice was last touched
   let openedFrom = null; // a selector for the control that opened the layer; focus goes back to it
@@ -2665,6 +2721,7 @@
   function openLayer() {
     if (covered) return;
     openedFrom = lastPress;
+    if (APP) return;
     try { window.history.pushState({ layer: 1 }, ''); covered = true; } catch (e) { /* no history here: the close buttons still work */ }
   }
   function closeLayer() {
@@ -2878,6 +2935,7 @@
     } else if (card.work === tool) { // out of the exercise
       Object.assign(card, { work: '', shown: [], missed: [], wrong: 0 });
       stopWork();
+      practice.querySelector('#keys').blur();
       practice.classList.remove('typing');
       save();
       renderPractice();
@@ -2930,7 +2988,8 @@
     const last = (id) => daysOf(id) === PIP_DAYS[PIP_DAYS.length - 1] - 1;
     const ids = landed.filter((id) => (stepOf(id).next > stepOf(id).base || last(id)) && !isKeeper(id) && (there.length ? there.includes(id) : t.getDay() === 0)); // a week with nothing planned goes on with these
     const steps = new Set(ids.map((id) => stepOf(id).next));
-    return !met(today()) || !ids.length ? '' : '<p class="tomorrow">Tomorrow: ' + (ids.every(last) ? 'yours to keep' : steps.size > 1 ? 'one step further' : STEPS[[...steps][0]].next) + '</p>';
+    const who = ids.length === landed.length ? '' : ids.length > 2 ? ids.length + ' verses, ' : ids.map(refOf).join(' and ') + ', ';
+    return !met(today()) || !ids.length ? '' : '<p class="tomorrow">Tomorrow: ' + esc(who) + (ids.every(last) ? 'yours to keep' : steps.size > 1 ? 'one step further' : STEPS[[...steps][0]].next) + '</p>';
   }
 
   // The end of a session: back at the dock, holding the catch.
@@ -2961,7 +3020,7 @@
           + crop(fishOf(id), hk + (big && !move ? 1 : 0)) + (big ? sp('spark', 3, 'gspark') : '') + (kept ? sp('star', 3, 'kstar a') + sp('star', 2, 'kstar b') : '') + lureMarks(id) + '</span>'
           + '<span class="ref">' + refHTML(refOf(id)) + '</span>' + (isKeeper(id) && !kept ? sizesHTML(id, fresh) : pipsHTML(id, fresh)) + '<span class="marks">' + (kept ? '<b class="keptword">Kept</b>' : '') + tierTag(tierOf(id)) + '</span></li>';
       }).join('') + '</ul>' + tomorrowHTML(landed) + '</div></div>'
-      + '<div class="finfoot">' + undoHTML() + '<button class="go frame lip" data-act="close" >' + sp('btn_check', 2) + 'Done</button></div></div>';
+      + '<div class="finfoot">' + undoHTML() + '<button class="go frame lip" data-act="close" >' + shade('btn_check', 2, 'mark') + 'Done</button></div></div>';
     hydrate(practice);
     fitScene(practice.querySelector('.finview'));
     const pond = practice.querySelector('canvas.pond');
@@ -3009,7 +3068,7 @@
     const el = document.createElement('article');
     const head = (withRef) => '<div class="chead">' + (withRef ? '<h2 class="ref">' + refHTML(ref) + '</h2>' + lureMarks(id) : '') + '<span class="grow"></span>' + tagHTML(t, card.note)
       + '<button class="ver" data-act="version" aria-label="' + versionName(id) + '. Change the version">' + versionName(id) + '</button></div>' + (card.note ? noteHTML(t) : '') + lackHTML(t);
-    const verse = (words, cls) => '<div class="ctext cuts' + cls + sizeCls(t.text) + '"><p>' + words + '</p></div>';
+    const verse = (words, cls) => '<div class="ctext cuts' + cls + sizeCls(t.text) + '">' + (cls ? '<p>' : '<p class="spoken">' + plainHTML(id, t) + '</p><p aria-hidden="true">') + words + '</p></div>'; // a whole verse is read out as one text, not word by word
     const step = STEPS[card.step].id;
     el.className = 'card up';
     el.dataset.act = 'card';
@@ -3051,6 +3110,7 @@
   function paintChrome() {
     const s = state.session;
     const card = s.card;
+    practice.querySelector('#keys').disabled = !card || card.work !== 'type'; // no card once the last one has landed
     const focus = document.activeElement && practice.contains(document.activeElement) ? Object.assign({}, document.activeElement.dataset) : null;
     practice.querySelector('.pbar .steps').innerHTML = STEPS.map((m, i) => '<button data-step="' + i + '" aria-pressed="' + (!!card && card.step === i) + '">' + m.label + '</button>').join('');
     practice.querySelector('.shoalbox').innerHTML = shoalHTML();
@@ -3065,6 +3125,7 @@
     const words = allWords(s.left[0]);
     const working = !!card.work && !!left.length;
     practice.classList.toggle('working', card.work === 'blanks' && working);
+    practice.classList.toggle('unfinished', working && !card.turned);
 
     const cue = practice.querySelector('.card.up .ask .cue');
     cue.textContent = trouble || (ear ? 'Listening…' : card.work && !left.length ? 'That’s all of it' : card.work ? left.length + (left.length === 1 ? ' word to go' : ' words to go')
@@ -3101,12 +3162,13 @@
     practice.classList.remove('busy');
     themeMeta.setAttribute('content', s && s.finished ? paint(2) : tok.ground); // the bar above the page goes on from what is at its top
     root.style.setProperty('--lid', s && s.finished ? paint(2) : 'var(--ground)');
-    if (!s) { practice.innerHTML = ''; practice.classList.remove('typing', 'working'); return; }
+    if (!s) { app.appendChild(spoken); practice.innerHTML = ''; practice.classList.remove('typing', 'working', 'unfinished'); return; }
     if (s.finished) {
       const enter = !!practice.querySelector('.deck'); // it has just been finished, not reopened
       stopWork();
-      practice.classList.remove('typing', 'working');
+      practice.classList.remove('typing', 'working', 'unfinished');
       renderFinished(enter);
+      practice.appendChild(spoken);
       if (enter) spoken.textContent = 'All landed.' + (met(today()) ? ' Today is done.' + (s.grew ? ' ' + streak() + ' day streak.' : '') : '');
       return;
     }
@@ -3115,10 +3177,11 @@
         + '<div class="shoalbox"></div>'
         + '<div class="rillwrap"><div class="rillbox" aria-hidden="true"><canvas class="rill"></canvas></div><div class="undobox"></div></div>'
         + '<div class="deck"></div><div class="bank" role="group" aria-label="Which word?"></div><div class="tools"></div>'
-        + '<input id="keys" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="First letter of the next word">'
         + '<footer class="pfoot"><button class="big again frame lip" data-act="again">' + sp('btn_again', 3) + '<span>Again</span></button>'
-        + '<button class="big got frame lip" data-act="got">' + sp('btn_check', 3) + '<span>Got it</span></button></footer>';
+        + '<button class="big got frame lip" data-act="got">' + shade('btn_check', 3, 'mark') + '<span>Got it</span></button></footer>'
+        + '<input id="keys" type="text" disabled autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="First letter of the next word">'; // last, and only there for Type: it hides the two buttons while it has the keyboard
       hydrate(practice);
+      practice.appendChild(spoken); // a screen reader hears nothing from outside an open dialog
     }
     const id = s.left[0];
     const deck = practice.querySelector('.deck');
@@ -3249,6 +3312,8 @@
   // Typing: the keyboard takes the lower half, so everything but the card steps aside, and the screen ends where the keyboard begins.
   practice.addEventListener('focusin', (e) => { if (e.target.id === 'keys') { practice.classList.add('typing'); fitKeys(); } });
   practice.addEventListener('focusout', (e) => { if (e.target.id === 'keys') { practice.classList.remove('typing'); fitKeys(); } });
+  // Hint and Stop leave the keyboard alone: an iPhone would put it away at the touch, and the button would be gone from under the finger before the tap counted.
+  practice.addEventListener('mousedown', (e) => { if (practice.classList.contains('typing') && e.target.closest('.tools button')) e.preventDefault(); });
   practice.addEventListener('input', (e) => { if (e.target.id === 'keys') { const text = e.target.value; e.target.value = ''; if (state.session && state.session.card.work === 'type') typed(text); } });
   function fitKeys() {
     const v = window.visualViewport;
@@ -3394,6 +3459,16 @@
     if (!el && e.target !== sheet) return; // a tap on the dark backdrop closes the sheet
     if (el && el.dataset.tr) { setVersion(sheetView.id, el.dataset.tr); save(); render(); return; } // the row under it shows its version too
     if (el && el.dataset.act === 'retry') { retry(el.dataset.id); return; }
+    if (el && ['up', 'down', 'later'].includes(el.dataset.act)) {
+      const id = sheetView.id;
+      const key = plannedIn(id);
+      const rows = rowsOf(key);
+      const at = rows.indexOf(id);
+      if (el.dataset.act === 'later') moveVerse(id, key, iso(weekStart(addDays(today(), 7)))); else moveVerse(id, key, key, rows[el.dataset.act === 'up' ? at - 1 : at + 2]);
+      sheetView.watered = false;
+      render();
+      return;
+    }
     if (el && el.dataset.act === 'water') {
       const now = iso(weekStart(today()));
       sheetView.watered = putInWeek(now, sheetView.id);
@@ -3511,7 +3586,7 @@
     if (was && was.draft && !was.group && was.draft.name) makeLure(); // it was given a name: that is enough to keep it
     if (was && was.back) { // one step back, to what it was opened from
       sheetView = was.back;
-      if (!covered) try { window.history.pushState({ layer: 1 }, ''); covered = true; } catch (e) { /* no history here */ }
+      if (!covered && !APP) try { window.history.pushState({ layer: 1 }, ''); covered = true; } catch (e) { /* no history here */ }
       render();
       sheet.querySelector('.sbody').scrollTop = was.back.top;
       const cell = sheet.querySelector(was.kind === 'lure' ? '[data-act="tie"][data-i="' + was.group + '"]' : '[data-act="open"][data-id="' + was.id + '"]') || sheet.querySelector('[data-act="shut"]');
@@ -3610,6 +3685,7 @@
     }
     render();
     const again = view.querySelector('.trophy[data-id="' + id + '"]');
+    if (again && cabin()) reveal(view.querySelector('.along'), again); // set down at the edge of the screen: all of it, not half
     if (again) again.focus({ preventScroll: true });
   }
   function sayPlace(m) { spoken.textContent = refOf(m.id) + ' moved, ' + Math.round((m.x * wallBox().w - whole(wallBox()).x) / (whole(wallBox()).w - whole(wallBox()).x) * 100) + '% across, ' + Math.round(m.y * wallBox().h / whole(wallBox()).h * 100) + '% down'; }
@@ -3944,6 +4020,7 @@
     if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => state);
     window.addEventListener('hashchange', () => {
       const from = route;
+      spoken.textContent = ''; // what was said belongs to the screen before
       if (carry) putDown(false);
       sheetView = null;
       endPreview();
@@ -3992,6 +4069,9 @@
     }
     render();
     window.addEventListener('stillwaters:server', () => { drawProgress(); showSignin(); });
+    // Nothing is loaded again under his hands: not in a run through the verses, not with anything open, not while a row or a fish is being carried.
+    if (window.Persist && window.Persist.whileBusy) window.Persist.whileBusy(() => !!(state.session || sheetView || carry || drag || moving || confirming) || [...document.querySelectorAll('[role="dialog"], dialog, #keys:focus, input:focus, textarea:focus')].some((el) => el.open || el.offsetParent));
+    window.addEventListener('stillwaters:replaced', () => location.reload());
     if (window.Persist && window.Persist.sync) window.Persist.sync().then((r) => { if (r && r.adopted) location.reload(); }).catch(() => {}); // the server had a newer copy
   }
 

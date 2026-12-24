@@ -25,12 +25,21 @@
   // The offline copy (sw.js). Browsers allow it only on https and on this machine; inside someone else's frame it has no business.
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if ('serviceWorker' in navigator && window.top === window && (location.protocol === 'https:' || local)) {
-    const first = !navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then((r) => {
-      if (!first) return; // it saw every file go by
-      // Files that arrived before the worker did, so that the very first visit is enough to open it offline.
-      const files = performance.getEntriesByType('resource').map((e) => e.name).filter((url) => url.startsWith(r.scope));
-      r.active.postMessage({ keep: [r.scope + 'index.html'].concat(files) });
+    let served = !!navigator.serviceWorker.controller; // whether this page came from a version kept here: the first one ever to take over changes nothing
+    const busy = () => window.Persist.isBusy();
+    let changed = false;
+    const reload = () => { if (changed && !busy()) location.reload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { changed = served; served = true; reload(); });
+    navigator.serviceWorker.register('sw.js').then((r) => {
+      const change = () => { if (r.waiting && r.active && !busy()) r.waiting.postMessage('go'); }; // the page is loaded again once it has taken over
+      r.addEventListener('updatefound', () => r.installing.addEventListener('statechange', change));
+      change();
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return;
+        reload();
+        change();
+        r.update().catch(() => {}); // an iPhone keeps the app in memory for days: look for a newer one each time it comes to the front
+      });
     }).catch(() => {}); // no offline copy, nothing lost
   }
 })();

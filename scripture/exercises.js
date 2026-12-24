@@ -6,6 +6,8 @@
   const CHOICES = 4;
   const NEAR = 5;        // from this length on, one letter may differ: "path" is not "bath", but "commandment" is "commandments"
   const READ_RATE = 0.9; // a little slower than talking
+  const LAST_WORDS_MS = 900; // after Stop, how long the last words may still take to arrive
+  const REFUSED = ['not-allowed', 'service-not-allowed', 'audio-capture'];
 
   function plain(word) { return word.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}]/gu, ''); }
 
@@ -65,10 +67,12 @@
     ear.continuous = true;
     ear.interimResults = true;
     ear.onresult = (e) => { if (!over) onSaid(Array.from(e.results, (r) => r[0].transcript).join(' ')); };
-    ear.onerror = (e) => { why = e.error; };
+    let begun = false;
+    ear.onstart = ear.onaudiostart = () => { begun = true; };
+    ear.onerror = (e) => { why = e.error; if (REFUSED.includes(why)) end(); }; // an iPhone may never say that it ended
     ear.onend = end;
     ear.start();
-    return { stop() { ear.stop(); }, drop() { over = true; ear.abort(); } };
+    return { stop() { if (!begun) { why = why || 'not-allowed'; ear.abort(); end(); return; } ear.stop(); setTimeout(() => { if (!over) { ear.abort(); end(); } }, LAST_WORDS_MS); }, drop() { over = true; ear.abort(); } };
   }
 
   window.Exercises = { plain, choices, heard, read, hush, listen, canListen: !!Ear, canRead: !!window.speechSynthesis };
