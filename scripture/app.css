@@ -243,9 +243,14 @@ button.tag::after { content: ''; position: absolute; inset: -14px; } /* a bigger
 .dayhead .icon { margin: 0 calc(var(--edge) + var(--opt)) 0 0; }
 /* ---------- the dock: one picture from the sky down into the water ---------- */
 .lake { min-height: 100%; display: flex; flex-direction: column; }
-.scene { position: relative; flex: none; height: calc(var(--scene-h) + var(--top)); overflow: hidden; background: var(--w4); }
+.scene { position: relative; flex: none; height: calc(var(--scene-h) + var(--top)); overflow: hidden; background: var(--w4); touch-action: manipulation; } /* two quick touches on the water are two rings, not a zoom */
 .pond { position: absolute; left: 0; bottom: 0; }
-.skytap { position: absolute; inset: 0 0 46% 0; width: 100%; height: auto; }
+.skytap { position: absolute; inset: 0 0 var(--water, 46%) 0; width: 100%; height: auto; } /* the sky down to the water, which answers a touch itself */
+/* The verse of a fish that came up to a touch, or of a star that has just come out. The words are small, the place to tap is not. */
+.glimpse { position: absolute; z-index: 1; left: 0; top: 0; display: flex; align-items: flex-end; justify-content: center; min-width: 44px; height: 44px; white-space: nowrap; animation: appear 160ms ease-out; }
+.glimpse span { font-size: var(--t-small); font-weight: var(--w-name); line-height: var(--l-tight); }
+.glimpse > span { padding: 4px 8px 5px; background: var(--ground); color: var(--text); }
+.glimpse small { margin-left: 3px; font-size: var(--t-note); font-weight: var(--w-text); color: var(--mist); }
 /* Which hour is being looked at, while it is not this one. */
 .hourtag { position: absolute; left: var(--edge); bottom: 12px; padding: 4px 10px 5px; background: var(--ground); font-size: var(--t-small); font-weight: var(--w-strong); pointer-events: none; }
 .skytap:focus-visible { outline-offset: -6px; }
@@ -657,9 +662,14 @@ button.month:active { background: var(--panel); }
 .bank .wrong { opacity: 0.35; text-decoration: line-through; animation: shake 200ms ease-out; }
 @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
 .rillbox { transition: height 260ms cubic-bezier(0.22, 0.8, 0.24, 1); }
-.working .rillbox { height: 0 !important; } /* the choices need the room */
 .rillwrap { transition: margin 260ms cubic-bezier(0.22, 0.8, 0.24, 1); }
-.working .rillwrap { margin-top: 0; }
+/* The water answers while he works. The choices and the keyboard need the room, so the card then lies over the lower part of the strip; a shorter phone has none to give. */
+.working .rillwrap, .typing .rillwrap { margin-bottom: -18px; }
+@media (max-height: 759px) {
+  .working .rillbox { height: 0 !important; }
+  .working .rillwrap { margin-top: 0; margin-bottom: 0; }
+  .typing .rillwrap { display: none; }
+}
 .working .undobox { display: none; }
 .deck { z-index: 2; }
 @media (max-height: 660px) { .rillwrap { margin-bottom: -26px; } .rillwrap .undo { bottom: 30px; } .working .rillwrap { margin-bottom: 0; } }
@@ -676,7 +686,7 @@ button.month:active { background: var(--panel); }
   .tools button { padding: 0 2px; font-size: var(--t-small); }
 }
 #keys { position: absolute; left: 50%; top: 80px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; pointer-events: none; } /* 16px, or an iPhone zooms in on it */
-.typing .shoalbox, .typing .rillwrap, .typing .pfoot { display: none; }
+.typing .shoalbox, .typing .undobox, .typing .pfoot { display: none; }
 .typing .deck { margin-top: 8px; }
 
 /* Landing something special: one picture over the whole screen, and the name in the dark water under it. */

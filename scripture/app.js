@@ -105,6 +105,20 @@
   const TICK_MS = 250;
   const IDLE_MS = 10 * 60 * 1000; // a session left alone this long past midnight is over; one in use finishes on the day it began
   // What the canvases need per phase. Water and page colours are tokens in app.css. wall is the shade laid over the trophy wall's wood.
+  // What the lake remembers and answers (scene-view.js draws it).
+  const STARS_KEY = 'stillwaters.stars.v1'; // the verses whose star has come out on this phone. Only a moment hangs on it, so it is no part of the record
+  const STARS_AT_ONCE = 3;   // new stars that come up out of the water one after the other; any more are simply there
+  const STAR_WAIT = 900;     // before the first, so that he is looking
+  const STAR_GAP = 2600;     // from one to the next
+  const NAMED_MS = 4200;     // how long a new star's verse is shown beside it
+  // How the fish on the practice strip answers: it keeps nearer the float the more of the verse is there, and takes it when all of it is.
+  const PULL_MOST = 0.85;    // how near it comes before the last word, where 1 is at the float
+  const PULL_FROM = [45, 80]; // art pixels to the right of the float, where there is room: it goes to and fro between these while there are words to find, and nearer by its pull
+  const PULL_TURNED = 0.6;   // the card turned to check: it is close, and waits for his answer
+  const PULL_MS = 460;       // from one place to the next
+  const SPOOK_MS = 760;      // a miss: off, and back to where it was
+  const SPOOK_PX = 13;
+  const TAKE_MS = 620;       // the float goes under
   const SKY = {
     dawn: { bands: ['#3a3f7a', '#6b5a9a', '#b8749a', '#f0a08a', '#ffd9a0'], tint: 'rgba(92, 62, 112, 0.34)', far: 'rgba(132, 104, 156, 0.6)', cloud: 'rgba(255, 190, 170, 0.75)', cloudAlpha: 0.9, stars: 0.25, glow: 0.55, wall: 'rgba(70, 48, 96, 0.22)' },
     day: { bands: ['#3f8fd8', '#62aee8', '#8ecaf2', '#b9e0f7', '#e2f3fb'], tint: 'rgba(0, 0, 0, 0)', far: 'rgba(160, 204, 232, 0.36)', cloud: 'rgba(255, 255, 255, 0)', cloudAlpha: 1, stars: 0, glow: 0.2, wall: 'rgba(0, 0, 0, 0)' },
@@ -432,13 +446,16 @@
   }
   // Days practiced, counted for every verse at once and kept until something changes (save, or a landing just before it).
   let counts = null;
+  let keptOrder = []; // counted along with them: every verse that has the days to be kept, in the order they got there
   function daysOf(id) {
     if (!counts) {
       counts = {};
-      Object.keys(state.days).forEach((k) => new Set(state.days[k].got).forEach((g) => { counts[g] = (counts[g] || 0) + 1; }));
+      keptOrder = [];
+      Object.keys(state.days).sort().forEach((k) => new Set(state.days[k].got).forEach((g) => { counts[g] = (counts[g] || 0) + 1; if (counts[g] === PIP_DAYS[PIP_DAYS.length - 1]) keptOrder.push(g); }));
     }
     return counts[id] || 0;
   }
+  function keptInOrder() { daysOf(''); return keptOrder.filter(known); }
   function pips(id) { const days = daysOf(id); return PIP_DAYS.filter((need) => days >= need).length; }
   function isKeeper(id) { return pips(id) === PIP_DAYS.length; }
   function keepWords(id) { const all = PIP_DAYS[PIP_DAYS.length - 1]; return Math.min(all, daysOf(id)) + ' of ' + all + ' days'; }
@@ -770,12 +787,68 @@
 
   // ---------- the dock scene ----------
   // The painted scene (scene-view.js, DOCK-ART-NOTES.md). The older drawn scene in drawPond stays as the fallback for when its pictures cannot be fetched.
+  // The stars over it: one for each verse he keeps. One that has not been seen yet waits for the next night on Today, and comes up out of the water.
+  let starsOut = null;  // the ids whose star is out, on this phone
+  const rising = {};    // id -> when its star sets out
+  function starsOver(c, now) {
+    if (phase !== 'dusk' && phase !== 'night') return [];
+    const ids = keptInOrder();
+    if (!starsOut) {
+      let seen = null;
+      try { seen = JSON.parse(localStorage.getItem(STARS_KEY)); } catch (e) { /* storage blocked: as on a new phone */ }
+      starsOut = new Set(Array.isArray(seen) ? seen : ids.slice(0, -1)); // on a new phone they are all out already, but for the last: that one shows him what they are
+    }
+    const inSight = window.SceneView.inSight(c, phase, ids.map((id) => ({ id: id })));
+    const fresh = ids.filter((id) => !starsOut.has(id) && inSight.has(id)); // one whose place this screen cuts off waits until it can be seen
+    if (fresh.length && phase === 'night' && view.contains(c) && !state.session && !sheetView && !document.hidden && !app.querySelector('.aw-won')) {
+      fresh.forEach((id) => starsOut.add(id));
+      fresh.slice(-STARS_AT_ONCE).forEach((id, i) => { rising[id] = now + STAR_WAIT + i * STAR_GAP; });
+      try { localStorage.setItem(STARS_KEY, JSON.stringify(ids.filter((id) => starsOut.has(id)))); } catch (e) { /* storage blocked: it comes up again next time */ }
+      spoken.textContent = 'New star: ' + fresh.slice(-STARS_AT_ONCE).map((id) => refOf(id)).join(', ');
+      if (reduced) setTimeout(drawAll, STAR_WAIT + (Math.min(fresh.length, STARS_AT_ONCE) - 1) * STAR_GAP + window.SceneView.RISE_MS + NAMED_MS + 50); // nothing else would take the name away again
+    }
+    Object.keys(rising).forEach((id) => { if (now > rising[id] + window.SceneView.RISE_MS + NAMED_MS) delete rising[id]; });
+    return ids.map((id) => ({ id: id, bright: (sizeOf(id) - 1) / (GROW_DAYS.length - 1), tier: tierOf(id), from: starsOut.has(id) ? rising[id] : Infinity }));
+  }
+  // The verse of the fish that came to his hand, or of a star that has just come out. A tap on it opens the verse, as its row does; the row is
+  // the way in for the keyboard, so this is no stop for it.
+  function nameIt(box, at, kept) {
+    let el = box.querySelector('.glimpse');
+    if (el && (!at || el.dataset.id !== at.id)) { el.remove(); el = null; }
+    if (!at) return;
+    if (!el) {
+      el = document.createElement('button');
+      el.className = 'glimpse';
+      el.tabIndex = -1;
+      el.dataset.act = 'open';
+      el.dataset.id = at.id;
+      el.innerHTML = '<span>' + refHTML(refOf(at.id)) + (kept ? ' <small>kept</small>' : '') + '</span>';
+      box.appendChild(el);
+    }
+    const w = el.offsetWidth;
+    const above = at.y - el.offsetHeight - 4;
+    el.style.transform = 'translate(' + Math.round(Math.max(6, Math.min(box.clientWidth - w - 6, at.x - w / 2))) + 'px, ' + Math.round(above < 0 ? at.y + 8 : above) + 'px)';
+  }
+  // A touch on the water: a ring, and the fish close by notice. It is a click, so a finger that is scrolling never makes one.
+  function touchWater(e) {
+    const box = e.target.closest('.scene');
+    const c = box && box.querySelector('canvas.pond');
+    if (!c || !window.SceneView) return;
+    const r = box.getBoundingClientRect();
+    const now = Date.now();
+    const i = window.SceneView.touch(c, e.clientX - r.left, e.clientY - r.top, now);
+    if (i === null) return;
+    if (i >= 0 && view.contains(c)) spoken.textContent = refOf(c.dataset.fish.split(',')[i]);
+    drawPond(c, now);
+    if (reduced) setTimeout(drawAll, window.SceneView.TOUCH_MS + 20); // and still again: a page held still is hardly drawn otherwise
+  }
+  [view, practice].forEach((el) => el.addEventListener('click', touchWater));
   function drawDock(c, now) {
     const lit = c.dataset.lit === '1';
     const ids = c.dataset.fish ? c.dataset.fish.split(',') : [];
     const tug = !reduced && c.dataset.pose === 'idle' && !lit && ids.length > 0 && now % 9000 < 700; // now and then something tugs
     const held = c.dataset.held;
-    const at = window.SceneView.draw(c, { phase: phase, now: now, reduced: reduced, pose: tug ? 'bite' : c.dataset.pose, lit: lit, fish: ids.map((id) => waterShape(id, tok.shadow, now)), held: held ? PX.canvas(held) : null });
+    const at = window.SceneView.draw(c, { phase: phase, now: now, reduced: reduced, pose: tug ? 'bite' : c.dataset.pose, lit: lit, stars: starsOver(c, now), fish: ids.map((id) => waterShape(id, tok.shadow, now)), held: held ? PX.canvas(held) : null });
     if (!at) return;
     const box = c.closest('.scene');
     box.classList.add('fine');
@@ -783,7 +856,11 @@
     const burst = box.querySelector('.burst');
     burst.style.left = at.lantern.x + 3 * at.scale + 'px';
     burst.style.top = top + at.lantern.y + 4 * at.scale + 'px';
-    if (at.flying && !c.dataset.flying) { // the heron's flight is drawn every frame, not every tick
+    if (c.dataset.water !== String(at.water)) { c.dataset.water = at.water; box.style.setProperty('--water', at.water + 'px'); } // the sky's button ends where the water begins
+    c.dataset.stars = at.stars;
+    const it = at.up ? { id: ids[at.up.i], x: at.up.x, y: top + at.up.y } : at.risen && top + at.risen.y > 0 ? { id: at.risen.id, x: at.risen.x, y: top + at.risen.y } : null;
+    nameIt(box, view.contains(c) ? it : null, !at.up);
+    if (at.flying && !c.dataset.flying) { // the heron's flight, a ring, a fish coming up and a star are drawn every frame, not every tick
       c.dataset.flying = '1';
       requestAnimationFrame(() => { delete c.dataset.flying; if (c.isConnected) drawPond(c, Date.now()); });
     }
@@ -806,7 +883,8 @@
   }
   function whereHe() { return window.SceneView ? window.SceneView.said(phase) : 'The dock'; }
   function drawPond(c, now) {
-    const said = whereHe() + (c.dataset.more || '');
+    const stars = Number(c.dataset.stars);
+    const said = whereHe() + (c.dataset.more || '') + (stars ? ', ' + stars + (stars === 1 ? ' star' : ' stars') + ' out for verses kept' : '');
     if (c.dataset.more !== undefined && c.parentNode.getAttribute('aria-label') !== said) c.parentNode.setAttribute('aria-label', said); // the pictures of a place may not have come
     if (window.SceneView && !window.SceneView.failed(phase)) {
       window.SceneView.want(phase);
@@ -983,6 +1061,45 @@
     }
     g.globalAlpha = 1;
   }
+  // How much of the verse is there: 0 is none of what was hidden, 1 all of it. Words he finds and words a hint gives count the same.
+  function nearness() {
+    const card = state.session.card;
+    if (!card) return 0;
+    if (!askHasVerse(card)) return card.shown.length / Math.max(1, allWords(state.session.left[0]).length); // no words yet while its text is on the way
+    const gaps = practice.querySelector('.card.up .ask .w') ? wordEls().filter((w) => w.dataset.gap) : [];
+    return gaps.length ? 1 - hiddenWords().length / gaps.length : 0;
+  }
+  // The fish and the float on the strip follow it. { id, near, pull, free: nothing to find, so it swims where it likes, t0: when that changed, x: where the fish was then, spook, took: when a miss and the take began }
+  let nibble = {};
+  let answering = false; // it is being drawn every frame
+  let rillFish = null;   // where the strip's fish was last drawn, so what it does next starts there: { id, x, y, left }
+  // Called whenever the card has changed. It only ever draws; nothing waits for it.
+  function answerWork(missed) {
+    const s = state.session;
+    const id = s.left[0];
+    if (!id || !s.card) return;
+    const now = Date.now();
+    if (nibble.id !== id) nibble = { id: id, near: 0, pull: 0, free: true, t0: 0, x: null, spook: 0, took: 0 };
+    const near = nearness();
+    const pull = near === 1 ? 1 : Math.max(near * PULL_MOST, s.card.turned ? PULL_TURNED : 0);
+    const word = pull > nibble.pull;
+    const free = STEPS[s.card.step].id === 'read' && !pull;
+    if (pull !== nibble.pull || free !== nibble.free) Object.assign(nibble, { pull: pull, free: free, t0: now, word: word, x: rillFish && rillFish.id === id ? rillFish.x : null });
+    if (near === 1 && nibble.near < 1) nibble.took = now;
+    if (near < 1) nibble.took = 0;
+    nibble.near = near;
+    if (missed) nibble.spook = now;
+    const c = practice.querySelector('canvas.rill');
+    if (answering || rillAnim || !c || !c.parentNode.clientHeight) return;
+    answering = true;
+    const step = () => {
+      const canvas = practice.querySelector('canvas.rill');
+      const t = Date.now();
+      if (canvas && state.session && !rillAnim) drawRill(canvas, t);
+      if (canvas && !rillAnim && !reduced && t < Math.max(nibble.t0 + PULL_MS, nibble.spook + SPOOK_MS, nibble.took + TAKE_MS)) requestAnimationFrame(step); else answering = false;
+    };
+    step();
+  }
   function drawRill(c, now) {
     const s = state.session;
     const box = c.parentNode;
@@ -1022,15 +1139,18 @@
     const f = anim ? Math.floor((now - anim.t0) / 100) : -1;
     let bobY = top - 4 + frame;
     const shade = fish ? (anim ? shadowCanvas(fish, tok.shadow) : waterShape(id, tok.shadow, now)) : null;
-    const deepY = fish ? top + 2 + Math.max(0, Math.floor((RILL_H - top - 3 - fb.h) / 2)) - fb.y : 0; // the shadow rides mid-water
+    const over = window.innerHeight <= 660 || practice.classList.contains('working') || practice.classList.contains('typing'); // the card lies over the lower part (app.css)
+    const deepY = fish ? top + (over ? 1 : 2 + Math.max(0, Math.floor((RILL_H - top - 3 - fb.h) / 2))) - fb.y : 0; // the shadow rides mid-water, or as high as it can
     const midX = fish ? bobX + 4 - fb.x - Math.floor(fb.w / 2) : 0;                                   // centred under the bobber
+    const from = rillFish && rillFish.id === id ? rillFish : null;
 
     if (anim && anim.kind === 'catch') {
       // The bobber dips, the water breaks, and the fish comes up in colour: quickly out, slowing to the top, and there it hangs.
       const ms = now - anim.t0;
       const p = Math.max(0, Math.min(1, (ms - DIP_MS) / RISE_MS));
       bobY = top - 4 + Math.round(3 * Math.max(0, Math.min(1, ms / DIP_MS, 1 - p * 2)));
-      if (!p) blit(ctx, shade, midX, deepY, false);
+      const dip = Math.min(1, ms / DIP_MS);
+      if (!p) blit(ctx, shade, from ? Math.round(from.x + (midX - from.x) * dip) : midX, from ? Math.round(from.y + (deepY - from.y) * dip) : deepY, !!from && from.left);
       const out = Math.round((fb.h + 2) * (1 - Math.pow(1 - p, 3)));
       if (p) PX.draw(ctx, fish, midX, Math.max(-fb.y, top - out - fb.y), 1);
       if (f >= 1 && f <= 3) PX.draw(ctx, 'splash', bobX - 4, top - 6, 1);
@@ -1038,12 +1158,46 @@
       if (f >= 4) PX.draw(ctx, 'spark', bobX + 4 - side - 8, top - 12, 1);
       if (f >= 5) PX.draw(ctx, 'star', bobX + 4 + side, top - 13, 1);
     } else if (anim && anim.kind === 'flee') {
-      blit(ctx, shade, Math.round(anim.x0 + Math.pow((now - anim.t0) / FLEE_MS, 2) * W), deepY, false);
+      blit(ctx, shade, Math.round(anim.x0 + Math.pow((now - anim.t0) / FLEE_MS, 2) * W), from ? from.y : deepY, false);
     } else if (shade) {
       const at = swim(now, 0, W - 4 - shade.width);
-      ctx.globalAlpha = 0.6;
-      blit(ctx, shade, at.x, deepY, at.left);
+      let { x, left } = at;
+      let y = deepY;
+      const mine = nibble.id === id;
+      const pull = mine ? nibble.pull : 0;
+      if (mine && !nibble.free) {
+        const hook = bobX + 4 - (shade.width - fb.x - fb.w); // facing left, with its nose at the line
+        x = Math.round(hook + (PULL_FROM[0] + (PULL_FROM[1] - PULL_FROM[0]) * at.x / W) * (1 - pull));
+        if (pull) left = true;
+        y = Math.max(top + 1 - fb.y, deepY - Math.round(pull * 2));
+      }
+      if (mine && !reduced && nibble.x !== null && now - nibble.t0 < PULL_MS) { // on its way there
+        const to = x;
+        x = Math.round(to + (nibble.x - to) * Math.pow(1 - (now - nibble.t0) / PULL_MS, 3));
+        if (Math.abs(to - x) > 2) left = to < x;
+      }
+      const t = mine ? (now - nibble.spook) / SPOOK_MS : 1;
+      if (t < 1 && !reduced) { // off it darts, away from the float, and comes back slowly
+        x += Math.round(SPOOK_PX * (t < 0.16 ? t / 0.16 : Math.pow(1 - (t - 0.16) / 0.84, 2)));
+        if (t < 0.4) left = false;
+      }
+      ctx.globalAlpha = 0.6 + 0.25 * pull;
+      blit(ctx, shade, x, y, left);
       ctx.globalAlpha = 1;
+      rillFish = { id: id, x: x, y: y, left: left };
+      if (mine) {
+        const word = nibble.word && now - nibble.t0 < 170 && !reduced; // each word gives the float a nudge
+        const taken = nibble.took ? reduced ? 1 : Math.min(1, (now - nibble.took) / TAKE_MS) : 0;
+        if (taken) bobY = top - 4 + Math.round(taken < 0.6 ? 5 * Math.sin(taken / 0.6 * Math.PI / 2) : 5 - 3 * (taken - 0.6) / 0.4); // under it goes, and then it rides low: there is a fish on it
+        else if (word) bobY++;
+        if (taken && taken < 1) {
+          ctx.fillStyle = pic ? pic.colours.dash : 'rgba(255, 255, 255, 0.4)';
+          const wide = 5 + Math.round(taken * 11);
+          ctx.globalAlpha = 1 - taken;
+          [-1, 1].forEach((side) => { ctx.fillRect(bobX + 4 + side * wide - 2, top + 1, 4, 1); if (taken < 0.4) ctx.fillRect(bobX + 4 + side * (wide - 1), top - 2 - Math.round(taken * 8), 1, 1); });
+          ctx.globalAlpha = 1;
+        }
+      }
     }
     ctx.drawImage(tinted(W, RILL_H, SKY[phase].tint, (g) => {
       PX.draw(g, 'bobber', bobX, bobY, 1);
@@ -1054,7 +1208,7 @@
   function playRill(kind, id, done) {
     const c = practice.querySelector('canvas.rill');
     if (reduced || !c || !c.offsetParent) { if (done) done(); return; } // no strip in a short window
-    const mine = rillAnim = { kind: kind, id: id, t0: Date.now(), done: done || null, x0: swim(Date.now(), 0, c.width - 4 - PX.size(fishOf(id)).w).x };
+    const mine = rillAnim = { kind: kind, id: id, t0: Date.now(), done: done || null, x0: rillFish && rillFish.id === id ? rillFish.x : swim(Date.now(), 0, c.width - 4 - PX.size(fishOf(id)).w).x };
     if (done) practice.classList.add('busy');
     const step = () => {
       if (rillAnim !== mine) return;
@@ -2810,6 +2964,7 @@
     wordEls().forEach((w) => {
       const i = Number(w.dataset.w);
       const hide = gone.has(i) && !open.has(i);
+      w.dataset.gap = gone.has(i) ? 1 : ''; // whether it is one of the hidden ones at all: nearness() counts them
       const initial = hide && (step === 'letters' && !card.work || i === next && card.wrong >= MISSES);
       w.classList.toggle('initial', initial);
       w.classList.toggle('gone', hide && !initial);
@@ -2880,6 +3035,7 @@
       button.classList.add('wrong');
       button.setAttribute('aria-disabled', 'true');
       spoken.textContent = 'Not that one';
+      answerWork(true);
       return;
     }
     openWord(at);
@@ -2897,6 +3053,7 @@
       if (window.Exercises.plain(words[next])[0] === ch) openWord(next);
       else {
         card.wrong++;
+        answerWork(true);
         const w = practice.querySelector('.card.up .ask .w[data-w="' + next + '"]');
         if (!reduced) w.animate([{ transform: 'none' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 180 });
       }
@@ -3133,6 +3290,7 @@
     practice.querySelector('.bank').innerHTML = card.work === 'blanks' && working && !card.turned
       ? window.Exercises.choices(words, left[0]).map((i) => '<button data-pick="' + i + '">' + esc(words[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')) + '</button>').join('') : '';
     if (working) setTimeout(() => { const w = practice.querySelector('.card.up .ask .w.next'); if (w) keepInSight(w); }, 280); // once the card has made room for the choices
+    answerWork();
     const noHint = card.turned || (askHasVerse(card) ? !left.length : card.shown.length >= words.length);
     const pending = textOf(s.left[0]).pending;
     practice.querySelector('.tools').innerHTML = (step.id === 'read' ? '' : '<button data-act="hint"' + (noHint ? ' disabled' : '') + '>Hint</button>')
