@@ -173,7 +173,7 @@ def call(db, provider, url):
     except urllib.error.HTTPError as error:  # a refused call (bad key, unknown passage, over the limit) still counts and is reported
         status, raw = error.code, b''
     except (OSError, http.client.HTTPException) as error:  # no answer at all: no network, no such host, timed out, cut off
-        raise ApiError(502, 'offline', f'Could not reach {provider}.') from error
+        raise ApiError(502, 'offline', 'The words could not be fetched.') from error
     db.execute('INSERT INTO api_call VALUES (?, ?, ?)', (provider, datetime.now().isoformat(timespec='seconds'), status))
     db.commit()
 
@@ -426,7 +426,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if not 0 < len(name) <= NAME_CHARS or not name.isprintable():
                         raise ApiError(400, 'bad_name', f'Use a name of up to {NAME_CHARS} letters.')
                     if db.execute('SELECT 1 FROM person WHERE name = ?', (name,)).fetchone():
-                        raise ApiError(409, 'taken', 'Someone here has that name already. If it is you, sign in instead.')
+                        raise ApiError(409, 'taken', 'That name is taken. Add a last initial, or sign in if it is you.')
                     if db.execute('SELECT COUNT(*) FROM person').fetchone()[0] >= PEOPLE:
                         raise ApiError(403, 'full', 'There is no room for more people. Ask the owner.')
                     number = db.execute('INSERT INTO person (name, salt, password, owner, made_at) VALUES (?, ?, ?, ?, ?)', (name, salt, hashed, not accounts, now.isoformat(timespec='seconds'))).lastrowid

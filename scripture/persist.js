@@ -64,7 +64,7 @@
     && maybe(state.tied, (x) => allOf(x, areIds))
     && maybe(state.sort, isId)
     && maybe(state.steps, (x) => isObject(x) && Object.keys(x).every(isId) && allOf(x, (r) => isObject(r) && DATE.test(r.day) && ['base', 'at', 'next'].every((k) => [0, 1, 2, 3].includes(r[k]))))
-    && maybe(state.awards, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.wear, (x) => allOf(x, isId)) && maybe(state.room, (x) => allOf(x, isId)) && maybe(state.place, isId) && maybe(state.byHeart, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.awardCount, Number.isInteger) && maybe(state.theme, isId) && maybe(state.sky, isId)
+    && maybe(state.awards, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.wear, (x) => allOf(x, isId)) && maybe(state.room, (x) => allOf(x, isId)) && maybe(state.place, isId) && maybe(state.began, (x) => DATE.test(x)) && maybe(state.byHeart, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.awardCount, Number.isInteger) && maybe(state.theme, isId) && maybe(state.sky, isId)
     && ['weeks', 'days'].every((part) => Object.keys(state[part]).every((date) => DATE.test(date)))
     && Object.values(state.weeks).every(areIds) && Object.values(state.days).every((d) => isObject(d) && areIds(d.got) && (d.goal === undefined || areIds(d.goal)))
     && Object.keys(state.fish || {}).every(isId) && Object.values(state.fish || {}).every(isId) && (state.wall || []).every((m) => isObject(m) && isId(m.id));
@@ -223,7 +223,7 @@
     if (person.record) link.seeded = true;
     keepLink();
     met = false;
-    await compare(true);
+    if (person.record || !latest || !parse(latest.text).sample) await compare(true); // the sample is nobody's record: app.js clears it on the next load, and then sends the first real one
     replaced = true; // the page is loaded again now, whichever copy won
     return Object.assign({}, parse(get(LINK_KEY))).who === person.id;
   }

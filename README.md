@@ -54,4 +54,6 @@ To share it with friends, make your own account first, then run `sh pi/public.sh
 | `tools/` | the scripts that paint the lake, the cabin and the fish (they need Pillow), and the test of the achievement rules: `node tools/awards.test.js scripture` |
 | `site/`, `index.html` | the web page |
 
-The typefaces, Rubik and Gentium Book Plus, are under the SIL Open Font License (`scripture/fonts/OFL.txt`).
+## License
+
+MIT, see `LICENSE`. The typefaces, Rubik and Gentium Book Plus, are under the SIL Open Font License (`scripture/fonts/OFL.txt`).

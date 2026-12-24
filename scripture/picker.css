@@ -19,8 +19,8 @@
 /* The reference, building up as you tap. Each part is a key back to its own grid. */
 .pk-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 10px 0 19px; }
 .pk-grow { flex: 1; }
-.pk-week { flex: none; padding: 0 19px 8px; font-size: 0.9375rem; line-height: 1.3; color: var(--mist); font-variant-numeric: tabular-nums; }
-.pk-week b { margin-right: 6px; font-weight: 700; color: var(--accent); } /* the week being filled, in sight at every step */
+.pk-week { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; flex: none; padding: 0 19px 8px; font-size: 0.9375rem; line-height: 1.3; color: var(--mist); font-variant-numeric: tabular-nums; }
+.pk-week b { font-weight: 700; color: var(--accent); } /* the week being filled, in sight at every step */
 .pk-ref { display: flex; flex-wrap: wrap; align-items: center; gap: 11px; min-width: 0; font-size: 1.375rem; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .pk-ref span { margin: 0 -7px; }
 .pk-part { min-width: 44px; height: 44px; padding: 0 6px; background: var(--panel); box-shadow: inset 0 calc(-1 * var(--u)) 0 var(--line); white-space: nowrap; }

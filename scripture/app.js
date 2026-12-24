@@ -16,6 +16,7 @@
   const PIP_DAYS = [1, 3, 5];      // days practiced to earn pip 1, 2 and 3; at three pips the fish is caught for good
   const GROW_DAYS = [5, 9, 14, 21, 30]; // days practiced for a caught fish to be size 1 to 5 (size 1 is the day it is caught)
   const MAX_PER_WEEK = 6;
+  const NEW_DAYS = 7;              // days with something landed before the first words of help go
   const VERSIONS = ['esv', 'nlt', 'nasb'];
   const LURES = [['lure_red', 'Red'], ['lure_orange', 'Orange'], ['lure_yellow', 'Yellow'], ['lure_green', 'Green'], ['lure_teal', 'Teal'], ['lure_blue', 'Blue'], ['lure_purple', 'Purple'], ['lure_pink', 'Pink'], ['lure_white', 'White'], ['lure_brown', 'Brown']];
   const LURE_NAME_MOST = 24;       // characters in the name of a lure, as in persist.js
@@ -31,9 +32,9 @@
   // The way to knowing a verse by heart. cue is what to do before the card is turned, tool the exercise that goes with the step.
   const STEPS = [
     { id: 'read', label: 'Read', cue: 'Read it aloud', tool: 'listen', toolLabel: 'Listen' },
-    { id: 'fade', label: 'Fade', cue: 'Say it, gaps and all', tool: 'blanks', toolLabel: 'Fill in' },
-    { id: 'letters', label: 'Letters', cue: 'Say it from the letters', tool: 'type', toolLabel: 'Type' },
-    { id: 'heart', label: 'Memory', cue: 'Say it from memory', tool: 'say', toolLabel: 'Say it' }
+    { id: 'fade', label: 'Fade', cue: 'Say it, gaps and all', next: 'a few words fade', tool: 'blanks', toolLabel: 'Fill in' },
+    { id: 'letters', label: 'Letters', cue: 'Say it from the letters', next: 'only first letters', tool: 'type', toolLabel: 'Type' },
+    { id: 'heart', label: 'Memory', cue: 'Say it from memory', next: 'from memory', tool: 'say', toolLabel: 'Say it' }
   ];
   const FADE_FROM = 2;             // Fade starts with half the words gone
   const HINT_WORDS = 3;
@@ -98,7 +99,7 @@
   const SKIP_AFTER = 300;  // a tap this soon belongs to the button that landed it, not to the picture
   const FLEE_MS = 420;
   const SCENE_MIN = 184;   // the least height, in CSS px, that keeps the man and the lantern in the picture
-  const SCENE_LEAST = 170; // and with more than four rows on a short phone, where the man's hat meets the top
+  const SCENE_LEAST = 170; // and on a short phone, where the man's hat meets the top
   const TEXT_MOST = 1.3;   // the largest step up in text size
   const TICK_MS = 250;
   const IDLE_MS = 10 * 60 * 1000; // a session left alone this long past midnight is over; one in use finishes on the day it began
@@ -263,6 +264,7 @@
       const pool = after.length >= need ? after : open; // after its own week if there are days enough, else all through the history
       for (let j = 0; j < need && j < pool.length; j++) s.days[pool[Math.floor((j + (n % 3) / 3) * pool.length / need)]].got.push(id);
     });
+    s.weeks[iso(w0)].forEach((id) => { s.steps[id] = { day: iso(t), base: 0, at: 0, next: 0, held: false }; }); // whoever tries the sample has not read these yet
     // Three of them hang on the wall already; the rest wait behind the wall's plus button.
     s.wall = [{ id: 'ro8-28', x: 0.5, y: 0.36 }, { id: 'jn3-16', x: 0.3, y: 0.58 }, { id: 'isa40-31', x: 0.7, y: 0.63 }];
     settleFish(s);
@@ -437,6 +439,7 @@
   }
   function pips(id) { const days = daysOf(id); return PIP_DAYS.filter((need) => days >= need).length; }
   function isKeeper(id) { return pips(id) === PIP_DAYS.length; }
+  function keepWords(id) { const all = PIP_DAYS[PIP_DAYS.length - 1]; return Math.min(all, daysOf(id)) + ' of ' + all + ' days'; }
   // 0 for a fish still in the water, then 1 to 5 as its verse is practiced on more days.
   function sizeOf(id) { const days = daysOf(id); return isKeeper(id) ? Math.max(1, GROW_DAYS.filter((need) => days >= need).length) : 0; }
   // Every verse that has been in the water: in this week or an earlier one, or practiced at any time, so one taken out of its week
@@ -460,9 +463,11 @@
   // The first day History has anything to say about: the first practiced day or the first planned week.
   function firstDay() {
     const t = iso(today());
-    const keys = Object.keys(state.days).concat(Object.keys(state.weeks).filter((k) => state.weeks[k].length)).filter((k) => k <= t).sort();
+    const keys = Object.keys(state.days).concat(Object.keys(state.weeks).filter((k) => state.weeks[k].length).map((k) => (state.began > k ? state.began : k))).filter((k) => k <= t).sort(); // state.began: the day someone started, which may be in the middle of a week
     return parse(keys[0] || t);
   }
+  // Someone in the first days. A few words of help are there for them, and then are gone.
+  function newHere() { return !state.sample && Object.keys(state.days).length < NEW_DAYS; }
   function caughtIds() { return allIds().filter(isKeeper); }
   function hungFish() { return state.wall.filter((m) => known(m.id) && isKeeper(m.id)); } // one whose verse is not loaded, or whose days were unticked, keeps its place in the save, unseen
   function onWall(id) { return state.wall.some((m) => m.id === id); }
@@ -1292,7 +1297,9 @@
   // fresh: the last one was just earned, and pops.
   function pipsHTML(id, fresh) {
     const p = pips(id);
-    return '<span class="pips" role="img" aria-label="' + p + ' of 3">' + [0, 1, 2].map((i) => (i < p ? sp('pip_on', 2, fresh && i === p - 1 ? 'earned' : '') : shade('pip_off', 2))).join('') + '</span>';
+    const half = p && p < PIP_DAYS.length && daysOf(id) > PIP_DAYS[p - 1]; // the days between fill half a dot, so that every day shows
+    return '<span class="pips" role="img" aria-label="' + keepWords(id) + '">' + PIP_DAYS.map((_, i) => (i < p ? sp('pip_on', 2, fresh && !half && i === p - 1 ? 'earned' : '')
+      : i === p && half ? '<span class="half' + (fresh ? ' earned' : '') + '">' + shade('pip_off', 2) + sp('pip_on', 2) + '</span>' : shade('pip_off', 2))).join('') + '</span>';
   }
   function sizesHTML(id, fresh) {
     const n = sizeOf(id);
@@ -1338,7 +1345,7 @@
   function rowHTML(id, o) {
     const wait = waiting(id);
     const gone = noSuch(id);
-    const said = saidRef(id) + ', ' + saidFish(id) + (wait ? gone ? ', no such verse' : wait === 'error' ? ', text could not be fetched' : noServer() ? ', words to come' : ', text on its way' : ', ' + pips(id) + ' of 3 pips' + (o.done === undefined ? '' : o.done ? ', landed today' : ', still in the water'));
+    const said = saidRef(id) + ', ' + saidFish(id) + (wait ? gone ? ', no such verse' : wait === 'error' ? ', text could not be fetched' : noServer() ? ', words to come' : ', text on its way' : ', ' + keepWords(id) + (o.done === undefined ? '' : o.done ? ', landed today' : ', still in the water'));
     const tail = (wait === 'error' && !gone ? '<button class="undo" data-act="retry" data-id="' + id + '" aria-label="Retry ' + esc(refOf(id)) + '">Retry</button>' : '') + (o.tail || '');
     const mark = wait === 'error' ? '<span></span>' : wait ? sp('bobber', 2) : pipsHTML(id);
     const under = gone ? '<small class="own">No such verse</small>' : (o.tail ? mark : '') + (ownVersion(id) ? '<small class="own">' + ownVersion(id) + '</small>' : '');
@@ -1357,16 +1364,19 @@
   function stripHTML(fresh) {
     const t = today();
     const w0 = weekStart(t);
+    const first = firstDay();
     let out = '<ol class="strip frame" aria-label="This week">';
     for (let i = 0; i < 7; i++) {
       const d = addDays(w0, i);
       const done = met(d);
       const isToday = +d === +t;
-      const cls = 'day' + (isToday ? ' today' : '') + (d > t ? ' future' : '') + (isToday && fresh ? ' new' : '');
-      const label = DAY_NAMES[i] + (done ? ', goal met' : d > t ? '' : ', not met') + (i === state.reviewDay ? ', review day' : '');
+      const early = !done && d < first; // before he began there was nothing to miss
+      const review = i === state.reviewDay && reviewIds(d).length > 0;
+      const cls = 'day' + (isToday ? ' today' : '') + (d > t ? ' future' : '') + (early ? ' early' : '') + (isToday && fresh ? ' new' : '');
+      const label = DAY_NAMES[i] + (done ? ', goal met' : d > t || early ? '' : ', not met') + (review ? ', review day' : '');
       out += '<li class="' + cls + '" aria-label="' + label + '"><span class="d">' + DAY_LETTERS[i] + '</span>'
         + sp(done ? 'hook_fish' : 'hook', 3, 'catchmark')
-        + (i === state.reviewDay ? sp('net', 1, 'rev') : '') + '</li>';
+        + (review ? sp('net', 1, 'rev') : '') + '</li>';
     }
     return out + '</ol>';
   }
@@ -1389,9 +1399,10 @@
         + '<span class="netpic">' + sp('net', 2) + '</span><span class="ref">Review ' + got + ' / ' + review.length + '</span>' + sp('btn_next', 1, 'chev') + '</button></li>'
         + (netOpen ? review.map(row).join('').replace(/class="vrow/g, 'class="netted vrow') : '') + rows;
     }
+    if (lit && own.length && own.every(isKeeper) && !rowsOf(nextWeek()).length) rows += '<li class="vrow frame"><button class="vopen" data-act="add" data-week="' + nextWeek() + '"><span></span><span class="ref">Pick next week’s verses</span>' + sp('btn_next', 1) + '</button></li>';
     const count = own.length + (review.length ? 1 : 0);
-    view.innerHTML = '<div class="lake"><header class="dayhead"><h1 class="date">' + dateLabel(t) + '</h1><a class="icon" href="#settings" aria-label="Settings">' + sp('btn_gear', 2) + '</a></header>' + sceneHTML({ lit: lit, fish: ids.filter((id) => !gotToday(id)) })
-      + '<div class="deep">' + stripHTML() + '<ul class="verses' + (count > 3 ? ' tight' : '') + (count > 4 ? ' many' : '') + '" data-week="' + iso(weekStart(t)) + '">' + rows + '</ul></div></div>';
+    view.innerHTML = '<div class="lake"><header class="dayhead"><h1 class="date">' + dateLabel(t) + '</h1>' + (state.sample ? sampleTag() : '') + '<a class="icon" href="#settings" aria-label="Settings">' + sp('btn_gear', 2) + '</a></header>' + sceneHTML({ lit: lit, fish: ids.filter((id) => !gotToday(id)) })
+      + '<div class="deep">' + stripHTML() + (newHere() && !Object.keys(state.days).length && own.length > 1 ? '<p class="starter">' + own.length + ' verses to start with</p>' : '') + '<ul class="verses' + (count > 3 ? ' tight' : '') + (count > 4 ? ' many' : '') + '" data-week="' + iso(weekStart(t)) + '">' + rows + '</ul></div></div>';
     cta.innerHTML = ids.length
       ? '<button class="go frame lip' + (lit ? ' quiet' : '') + '" data-act="go">' + sp(sprite('btn_rod', 'btn_play'), 2) + 'Go fishing</button>'
       : rows ? '' : '<button class="go frame lip" data-act="add" data-week="' + iso(weekStart(t)) + '">' + sp(sprite('nav_add', 'btn_plus'), 2) + 'Add a verse</button>'; // nothing to fish for yet
@@ -1405,7 +1416,7 @@
     scene.style.height = '';
     const over = scroller.scrollHeight - scroller.clientHeight;
     const h = scene.offsetHeight;
-    if (over > 0) scene.style.height = Math.max(Math.min(h, scroller.querySelector('.many') && scroller.clientHeight < 600 ? SCENE_LEAST : SCENE_MIN), h - over) + 'px';
+    if (over > 0) scene.style.height = Math.max(Math.min(h, scroller.clientHeight < 600 ? SCENE_LEAST : SCENE_MIN), h - over) + 'px';
     scroller.classList.remove('measuring');
     markCut(scroller);
   }
@@ -1496,7 +1507,7 @@
         + (all ? '' : '<li><button class="tverse more" data-act="tray" data-i="' + key + '">All ' + ids.length + '</button></li>') + '</ul>' : '<p class="tnone">No verses yet</p>') + '</li>';
     };
     const loose = mine.filter((id) => !luresOf(id).length);
-    return '<section class="tackle"><i class="thandle" aria-hidden="true"></i><div class="tlid"><h2>Tackle box</h2>' + (mine.length > 1 ? sortHTML() : '') + '</div><ul class="trays">'
+    return '<section class="tackle"><i class="thandle" aria-hidden="true"></i><div class="tlid"><h2>Tackle box</h2>' + (mine.length > 1 ? sortHTML() : '') + '</div>' + '<ul class="trays">' + (newHere() ? '<li class="tnote">A lure for each topic</li>' : '')
       + state.lures.map((l) => {
         const ids = mine.filter((id) => isTied(id, l.id));
         return tray(l.id, '<h3><button class="lure" data-act="lure" data-i="' + l.id + '" aria-label="' + esc(l.name) + ', ' + ids.length + (ids.length === 1 ? ' verse' : ' verses') + '. Change">' + lureImg(l.lure, 3) + '<b>' + esc(l.name) + '</b>' + sp('btn_next', 1) + '</button></h3>' + (ids.some(ready) ? '<button class="trun" data-act="lurerun" data-i="' + l.id + '" aria-label="Practice ' + esc(l.name) + '">Practice</button>' : ''), ids);
@@ -1596,7 +1607,8 @@
     Object.keys(state.weeks).filter((k) => k >= now).forEach((k) => { weeks[k] = state.weeks[k]; });
     const kept = new Set(Object.values(weeks).flat());
     Object.keys(state.fish).forEach((id) => { if (!kept.has(id)) delete state.fish[id]; });
-    Object.assign(state, { weeks: weeks, days: {}, wall: [], fades: {}, steps: {}, awards: {}, wear: {}, room: {}, byHeart: {}, sample: false, session: null, started: now }); // the prizes were won by the sample
+    Object.assign(state, { weeks: weeks, days: {}, wall: [], fades: {}, steps: {}, awards: {}, wear: {}, room: {}, byHeart: {}, sample: false, session: null, started: now, began: iso(today()) });
+    Object.keys(state.tied).forEach((id) => { if (!kept.has(id)) delete state.tied[id]; }); // the sample's own choices, for verses he has not picked // the prizes were won by the sample
     delete state.place;
     window.AwardsView.dress(state);
     confirming = false;
@@ -1824,7 +1836,8 @@
   // What has been done, never what is planned: the streak and the fish found on top, then the days as weeks, months or a year,
   // newest first in each. A day that was done away from the phone can be counted afterwards, on its card; the weeks ahead are on Add.
   function renderHistory() {
-    const tally = '<ul class="tally frame"><li><b>' + streak() + '</b><span>day streak</span>' + (state.sample ? sampleTag() : '') + '</li>'
+    const done = Object.values(state.days).filter((d) => d.met).length; // said instead of a streak of none
+    const tally = '<ul class="tally frame"><li>' + (streak() || !done ? '<b>' + streak() + '</b><span>day streak</span>' : '<b>' + done + '</b><span>' + (done === 1 ? 'day' : 'days') + ' done</span>') + (state.sample ? sampleTag() : '') + '</li>'
       + '<li><button data-act="species"><b>' + Object.keys(foundSpecies()).length + '<small> of ' + NET_FULL + '</small></b><span>fish found</span>' + sp('btn_next', 1) + '</button></li></ul>';
     const pick = '<div class="hbar"><div class="seg views" role="group" aria-label="Show history by">'
       + VIEWS.map((v) => '<button data-act="hist" data-i="' + v[0] + '" aria-pressed="' + (histView === v[0]) + '">' + v[1] + '</button>').join('') + '</div></div>';
@@ -1832,7 +1845,7 @@
     cta.innerHTML = '';
   }
   // On the made-up history, for as long as it is there; it leads to the setting that clears it.
-  function sampleTag() { return '<a class="tag" href="#settings" aria-label="Sample history. Start your own in Settings">sample</a>'; }
+  function sampleTag() { return '<button class="tag" data-act="ownask" aria-label="This is a sample. Start my own">sample</button>'; }
   // How a day went, which is also its class in Months, in Year and in the key. from is firstDay(): before it there was nothing to miss.
   const DAY_WORD = { future: 'to come', met: 'done', part: 'some done', before: 'not done', now: 'not done yet', missed: 'missed' };
   function dayKind(d, from) {
@@ -1846,9 +1859,15 @@
       : days.map((k) => [histView === 'months' ? '<i class="cell ' + k[0] + '"></i>' : '<span class="mini"><i class="' + k[0] + '"></i></span>', k[1]]);
     return '<ul class="key" aria-hidden="true">' + marks.map((m) => '<li>' + m[0] + m[1] + '</li>').join('') + '</ul>';
   }
+  // The bare board on the wall: what it is for, and once something has been landed, how long until that hangs here.
+  function boardHTML(bare) {
+    const near = allIds().filter(found).sort((a, b) => daysOf(b) - daysOf(a))[0];
+    const left = near && PIP_DAYS[PIP_DAYS.length - 1] - daysOf(near);
+    return '<a class="nomount words"' + bare + ' href="#today">' + (near ? crop(fishOf(near), fishBox(fishOf(near)).w > 21 ? 1 : 2) + '<span>Hangs here in ' + left + (left === 1 ? ' day' : ' days') + '</span>' : sp('hook', 2) + '<span>Kept fish hang here</span>') + '</a>';
+  }
   // One verse as a line in a week: its fish, its reference, its pips.
   function chipHTML(id, week) {
-    return '<li><button class="chip" data-act="open" data-id="' + id + '"' + (week ? ' data-week="' + week + '"' : '') + ' aria-label="' + esc(saidRef(id) + ', ' + saidFish(id) + ', ' + pips(id) + ' of 3 pips') + '">'
+    return '<li><button class="chip" data-act="open" data-id="' + id + '"' + (week ? ' data-week="' + week + '"' : '') + ' aria-label="' + esc(saidRef(id) + ', ' + saidFish(id) + ', ' + keepWords(id)) + '">'
       + withLures(id, fishImg(id, 2, found(id))) + '<span class="ref">' + refHTML(refOf(id), ownVersion(id)) + '</span>' + pipsHTML(id) + '</button></li>';
   }
   // A few weeks at a time: the rest are added as he scrolls down to them, or with the button that stands at the end of the list.
@@ -1886,7 +1905,7 @@
       const days = DAY_LETTERS.map((l, i) => {
         const d = addDays(w, i);
         const at = iso(d);
-        const cls = 'day' + (+d === +t ? ' today' : '') + (d > t ? ' future' : '');
+        const cls = 'day' + (+d === +t ? ' today' : '') + (d > t ? ' future' : '') + (d < first && !met(d) ? ' early' : '');
         const said = ' aria-label="' + dateLabel(d) + ', ' + DAY_WORD[dayKind(d, first)] + '"';
         const mark = '<span class="d">' + l + '</span>' + sp(met(d) ? 'hook_fish' : 'hook', 2);
         if (d > t) return '<li class="' + cls + '"' + said + '>' + mark + '</li>';
@@ -2023,7 +2042,7 @@
     const cell = (f) => {
       const id = have[f].ids[0];
       const keeper = isKeeper(id);
-      return '<li><button class="catch keeper ' + tierOfFish(f) + '" data-act="open" data-id="' + id + '" aria-label="' + esc(saidFish(id) + ', ' + refOf(id)) + (keeper ? ', kept, size ' + sizeOf(id) + ' of ' + GROW_DAYS.length : ', ' + pips(id) + ' of 3 pips') + '">'
+      return '<li><button class="catch keeper ' + tierOfFish(f) + '" data-act="open" data-id="' + id + '" aria-label="' + esc(saidFish(id) + ', ' + refOf(id)) + (keeper ? ', kept, size ' + sizeOf(id) + ' of ' + GROW_DAYS.length : ', ' + keepWords(id)) + '">'
         + withLures(id, sp('fish_' + f, 3)) + '<span class="name">' + esc(SPECIES[f].name) + '</span><span class="ref">' + refHTML(refOf(id)) + '</span>' + (keeper ? sizesHTML(id) : pipsHTML(id)) + '</button></li>';
     };
     return ['legend', 'rare', 'common'].map((tier) => {
@@ -2256,7 +2275,7 @@
       }
       html += caughtIds().length
         ? '<button class="nomount"' + bare + ' data-act="hang" aria-label="Hang a fish on the wall">' + sp('btn_plus', 3) + '</button>'
-        : '<a class="nomount"' + bare + ' href="#today" aria-label="Nothing is caught yet. Go to today\'s practice">' + sp('hook', 3) + '</a>';
+        : boardHTML(bare);
     } else if (caughtIds().some((id) => !onWall(id))) {
       wall.insertAdjacentHTML('beforeend', '<button class="wplus frame lip" data-act="hang" aria-label="Hang another fish">' + sp('btn_plus', 2) + '</button>');
     }
@@ -2556,14 +2575,14 @@
     const rec = state.days[key] || (state.days[key] = { got: [], met: false });
     const wasMet = rec.met;
     const sizeBefore = sizeOf(id);
-    const pipsBefore = pips(id);
+    const daysBefore = daysOf(id);
     const first = !found(id);
     const r = stepOf(id);
     keepStep(id, { next: r.held ? r.base : Math.max(r.base, Math.min(STEPS.length - 1, r.at + 1)) });
     if (!rec.got.includes(id)) rec.got.push(id);
     counts = null;
     s.landed.push(id);
-    if (pips(id) > pipsBefore) s.gained.push(id);
+    if (daysOf(id) > daysBefore) s.gained.push(id);
     if (!sizeBefore && isKeeper(id)) s.kept.push(id); // caught for good, just now
     if (!s.done.includes(id)) s.done.push(id);
     s.back = s.back.filter((x) => x !== id);
@@ -2897,6 +2916,16 @@
     return '<button class="undo" data-act="undo" aria-label="Undo ' + esc(refOf(s.undo.left[0])) + '">' + sp('btn_back', 1) + 'Undo</button>';
   }
 
+  // What is different next time, for verses that moved up a step today: otherwise a first day of only reading looks like all there is.
+  function tomorrowHTML(landed) {
+    const t = addDays(today(), 1);
+    const there = weekIds(t);
+    const last = (id) => daysOf(id) === PIP_DAYS[PIP_DAYS.length - 1] - 1;
+    const ids = landed.filter((id) => (stepOf(id).next > stepOf(id).base || last(id)) && !isKeeper(id) && (there.length ? there.includes(id) : t.getDay() === 0)); // a week with nothing planned goes on with these
+    const steps = new Set(ids.map((id) => stepOf(id).next));
+    return !met(today()) || !ids.length ? '' : '<p class="tomorrow">Tomorrow: ' + (ids.every(last) ? 'yours to keep' : steps.size > 1 ? 'one step further' : STEPS[[...steps][0]].next) + '</p>';
+  }
+
   // The end of a session: back at the dock, holding the catch.
   function renderFinished(enter) {
     const s = state.session;
@@ -2924,8 +2953,8 @@
         return '<li class="' + (big ? 'grew' + (move ? '' : ' now') : '') + (kept ? ' kept' : '') + '"><span class="hfish" style="width:' + fb.w * (hk + big) + 'px;height:' + fb.h * (hk + big) + 'px">'
           + crop(fishOf(id), hk + (big && !move ? 1 : 0)) + (big ? sp('spark', 3, 'gspark') : '') + (kept ? sp('star', 3, 'kstar a') + sp('star', 2, 'kstar b') : '') + lureMarks(id) + '</span>'
           + '<span class="ref">' + refHTML(refOf(id)) + '</span>' + (isKeeper(id) && !kept ? sizesHTML(id, fresh) : pipsHTML(id, fresh)) + '<span class="marks">' + (kept ? '<b class="keptword">Kept</b>' : '') + tierTag(tierOf(id)) + '</span></li>';
-      }).join('') + '</ul></div></div>'
-      + '<div class="finfoot">' + undoHTML() + '<button class="go frame lip" data-act="close" aria-label="Done">' + sp('btn_check', 3) + '</button></div></div>';
+      }).join('') + '</ul>' + tomorrowHTML(landed) + '</div></div>'
+      + '<div class="finfoot">' + undoHTML() + '<button class="go frame lip" data-act="close" >' + sp('btn_check', 2) + 'Done</button></div></div>';
     hydrate(practice);
     fitScene(practice.querySelector('.finview'));
     const pond = practice.querySelector('canvas.pond');
@@ -3010,6 +3039,7 @@
     if (held) practice.querySelector('.card.up ' + (card.turned ? '.tell' : '.ask') + ' .cue').focus({ preventScroll: true });
     spoken.textContent = card.turned === (STEPS[card.step].id === 'read') ? refOf(state.session.left[0]) : 'The whole verse';
   }
+  function cueOf(step) { return step.cue + (step.id === 'read' ? '' : ', then tap to check'); }
   // Everything round the card. It stays put while cards come and go.
   function paintChrome() {
     const s = state.session;
@@ -3031,14 +3061,14 @@
 
     const cue = practice.querySelector('.card.up .ask .cue');
     cue.textContent = trouble || (ear ? 'Listening…' : card.work && !left.length ? 'That’s all of it' : card.work ? left.length + (left.length === 1 ? ' word to go' : ' words to go')
-      : s.second.includes(s.left[0]) && !s.helped.includes(s.left[0]) ? 'Once more, no hint. Tap to check' : step.cue + ', then tap');
+      : s.second.includes(s.left[0]) && !s.helped.includes(s.left[0]) ? 'Once more, no hint. Tap to check' : (s.back.includes(s.left[0]) ? 'Once more. ' : '') + cueOf(step));
     practice.querySelector('.bank').innerHTML = card.work === 'blanks' && working && !card.turned
       ? window.Exercises.choices(words, left[0]).map((i) => '<button data-pick="' + i + '">' + esc(words[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')) + '</button>').join('') : '';
     if (working) setTimeout(() => { const w = practice.querySelector('.card.up .ask .w.next'); if (w) keepInSight(w); }, 280); // once the card has made room for the choices
     const noHint = card.turned || (askHasVerse(card) ? !left.length : card.shown.length >= words.length);
     const pending = textOf(s.left[0]).pending;
     practice.querySelector('.tools').innerHTML = (step.id === 'read' ? '' : '<button data-act="hint"' + (noHint ? ' disabled' : '') + '>Hint</button>')
-      + (step.id === 'fade' && !card.work ? '<button data-act="more"' + (card.turned || card.stage >= FADE_STEPS ? ' disabled' : '') + '>Hide more</button>' : '')
+      + (step.id === 'fade' && !card.work && state.fades && state.fades[s.left[0]] ? '<button data-act="more"' + (card.turned || card.stage >= FADE_STEPS ? ' disabled' : '') + '>Hide more</button>' : '')
       + (step.tool === 'listen' && !window.Exercises.canRead ? '' : '<button data-act="tool" data-tool="' + step.tool + '" aria-pressed="' + (step.tool === 'listen' ? reading : !!card.work) + '"' + (pending ? ' disabled' : '') + '>'
         + (reading || ear ? 'Stop' : card.work === 'say' ? (left.length ? 'Go on' : 'Say it') : card.work ? 'Stop' : step.toolLabel) + '</button>');
     if (focus && !practice.contains(document.activeElement)) { // put keyboard focus back on the control that was just used
@@ -3182,7 +3212,7 @@
     up.classList.remove('up');
     el.classList.add('up');
     if (askHasVerse(s.card)) paintWords();
-    el.querySelector('.ask .cue').textContent = STEPS[s.card.step].cue + ', then tap';
+    el.querySelector('.ask .cue').textContent = cueOf(STEPS[s.card.step]);
     el.classList.remove('up');
     up.classList.add('up');
     Object.assign(s, was);
@@ -3257,7 +3287,7 @@
     else if (act === 'again') again();
     else if (act === 'jump') jump(el.dataset.id, s.ids.indexOf(el.dataset.id) > s.ids.indexOf(id) ? 1 : -1);
     else if (act === 'hint') hint();
-    else if (act === 'more') { card.stage++; card.shown = []; keepFade(id, card.stage); save(); paintWords(); paintChrome(); }
+    else if (act === 'more') { card.stage++; if (!state.session.helped.includes(state.session.left[0])) card.shown = []; keepFade(id, card.stage); save(); paintWords(); paintChrome(); }
     else if (act === 'tool') useTool(el.dataset.tool);
     else if (act === 'note') { card.note = !card.note; save(); renderPractice(); }
     else if (act === 'version') {
@@ -3342,6 +3372,7 @@
     else if (act === 'export') window.Persist.exportFile();
     else if (act === 'own') { confirming = true; drawProgress('[data-act="ownno"]'); }
     else if (act === 'ownno') { confirming = false; drawProgress('[data-act="own"]'); }
+    else if (act === 'ownask') { location.hash = '#settings'; setTimeout(() => { confirming = true; drawProgress('[data-act="ownno"]'); view.querySelector('.prog').scrollIntoView({ block: 'center' }); }, 60); }
     else if (act === 'ownyes') { startOwn(); view.querySelector('.phead a').focus({ preventScroll: true }); }
     else if (act === 'std') { state.translation = el.dataset.i; save(); render(); } // a verse with a version of its own keeps it
     else if (act === 'rday') { state.reviewDay = Number(el.dataset.i); settleToday(); save(); render(); }
@@ -3426,19 +3457,23 @@
   function openAdd(key, el) {
     const now = iso(weekStart(today()));
     const next = nextWeek();
-    const into = () => key || (rowsOf(next).length < MAX_PER_WEEK ? next : now);
+    const room = (k) => rowsOf(k).length < MAX_PER_WEEK;
+    let want = newHere() && !Object.keys(state.days).some((k) => k < now) ? now : next; // in someone's first week there is no reason to wait
+    const into = () => key || (room(want) ? want : room(next) ? next : now);
     const inWeek = (k) => (state.weeks[k] || []).filter((id) => !isLeaving(k, id));
     if (!window.Picker) { openSheet({ kind: 'add', week: into() }); return; }
     let last = null; // the week the verse just picked went into, while the picker says so
     window.Picker.open({
       label: () => weekName(last || into()),
       taken: () => inWeek(into()),
+      weeks: () => (key ? [] : [now, next].map((k) => ({ key: k, name: weekName(k), on: (last || into()) === k, full: !room(k) }))),
+      setWeek: (k) => { want = k; },
       returnFocus: el,
       // The sheet stays open for the next verse, so what is under it is only redrawn. What comes back is said in the sheet.
       // version is the one it was picked in, when the picker says so: it is the verse's own unless it is the standard.
       onPick(verse, version) {
         const to = into();
-        const has = [to].concat(key ? [] : next).find((k) => inWeek(k).includes(verse.id));
+        const has = [to].concat(key ? [] : [next, now]).find((k) => inWeek(k).includes(verse.id));
         const ok = !has && putInWeek(to, verse.id);
         if (ok) {
           justAdded = { key: to, id: verse.id };

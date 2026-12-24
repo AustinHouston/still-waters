@@ -82,7 +82,9 @@
   // ---------- drawing ----------
   function drawHead() {
     let html;
-    week.innerHTML = '<b>' + esc(opts.label()) + '</b> Pick a ' + step + (step === 'verse' ? ' or passage' : '');
+    const weeks = opts.weeks ? opts.weeks() : [];
+    week.innerHTML = (weeks.length ? '<span class="seg" role="group" aria-label="Which week">' + weeks.map((w) => '<button data-pk="week" data-v="' + w.key + '" aria-pressed="' + w.on + '"' + (w.full ? ' disabled' : '') + '>' + esc(w.name) + '</button>').join('') + '</span>' : '<b>' + esc(opts.label()) + '</b>')
+      + '<span>Pick a ' + step + (step === 'verse' ? ' or passage' : '') + '</span>';
     if (step === 'book') {
       html = '<div class="seg trans" role="group" aria-label="Testament">' + [['OT', 'Old'], ['NT', 'New']].map((t) => '<button data-pk="testament" data-v="' + t[0] + '" aria-pressed="' + (testament === t[0]) + '">' + t[1] + '</button>').join('') + '</div>';
     } else {
@@ -326,6 +328,12 @@
     if (!b) return;
     const act = b.dataset.pk;
     if (act === 'shut') close();
+    else if (act === 'week') { // what is chosen stays chosen; only where it goes changes
+      opts.setWeek(b.dataset.v);
+      const keep = sel;
+      if (step === 'verse' && count) { draw(); choose(keep); } else drawHead();
+      week.querySelector('[data-v="' + b.dataset.v + '"]').focus({ preventScroll: true });
+    }
     else if (act === 'done') { if (Date.now() - added > TWICE_MS) close(); }
     else if (act === 'testament') { testament = b.dataset.v; draw(); head.querySelector('[data-v="' + testament + '"]').focus({ preventScroll: true }); }
     else if (act === 'book') {
@@ -398,7 +406,7 @@
     if (!el) build();
     const given = (x) => (typeof x === 'function' ? x : () => x);
     const picked = []; // added in this visit, for a list of taken ids that does not grow by itself
-    opts = { onPick: options.onPick, taken: () => given(options.taken || [])().concat(typeof options.taken === 'function' ? [] : picked), picked: picked, label: given(options.label || ''), returnFocus: options.returnFocus || document.activeElement };
+    opts = { weeks: options.weeks, setWeek: options.setWeek, onPick: options.onPick, taken: () => given(options.taken || [])().concat(typeof options.taken === 'function' ? [] : picked), picked: picked, label: given(options.label || ''), returnFocus: options.returnFocus || document.activeElement };
     opened += 1;
     step = 'book';
     book = null;

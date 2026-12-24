@@ -127,3 +127,21 @@
 .ac-sheet small { font-size: 0.875rem; color: var(--mist); }
 .ac-sheet input { width: 100%; min-height: 48px; padding: 8px 12px; font: inherit; font-size: max(16px, 1.0625rem); color: var(--text); background: var(--panel); border: 2px solid var(--ghost); border-radius: 0; }
 .ac-sheet .go { height: 56px; margin-top: 18px; color: var(--mark-ink); }
+/* A friend's first look: the lake, the name, and what this is. */
+.ac-sheet.hello { padding-top: 0; }
+.ac-lake { position: relative; height: 172px; margin: 0 -20px; overflow: hidden; background: var(--w4); }
+.ac-lake > div { position: absolute; left: 0; right: 0; top: -66px; height: 276px; } /* the part with the man in it */
+.ac-lake canvas { display: block; image-rendering: pixelated; }
+.ac-lake .icon { position: absolute; right: 8px; top: calc(env(safe-area-inset-top) + 8px); background: var(--ground); }
+.ac-sheet h1 { margin-top: 14px; font-size: 1.875rem; font-weight: 700; line-height: 1.1; }
+.ac-what { margin-top: 6px; font-size: 1.0625rem; line-height: 1.4; }
+.hello h2 { margin-top: 22px; font-size: 1.125rem; font-weight: 700; }
+@media (max-height: 600px) { /* the whole form, Start included, on the smallest phone */
+  .ac-lake { height: 112px; }
+  .ac-lake > div { top: -92px; }
+  .ac-sheet h1 { margin-top: 10px; font-size: 1.5rem; }
+  .ac-what { margin-top: 2px; font-size: 1rem; }
+  .hello h2 { margin-top: 12px; }
+  .hello label { margin-top: 8px; gap: 4px; }
+  .ac-sheet.hello .go { margin-top: 12px; }
+}

@@ -10,11 +10,11 @@
   'use strict';
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const TABS = [['awards', 'Awards'], ['wear', 'Clothes'], ['room', 'Cabin'], ['place', 'Places']];
+  const TABS = [['awards', 'All'], ['wear', 'Clothes'], ['room', 'Cabin'], ['place', 'Places']];
   const NEXT_UP = 3;         // the awards that are nearest, shown before the groups
   const SEGMENTS = 12;       // the most pieces a progress bar is cut into
   const THUMB_PX = 2;        // screen px per art px for a prize by itself
-  const MANY = 4;            // more prizes than this at once are shown together, not one after another
+  const MANY = 2;            // more prizes than this at once are shown together, not one after another
   const SPREAD = 12;         // and this many of them are pictured
   const PLACES = {           // slot -> [its heading, how one still to win is called, and several]; the two ends of the mantel share one
     hat: ['Hat', 'hat', 'hats'], coat: ['Coat', 'coat', 'coats'], neck: ['Scarf', 'scarf', 'scarves'], legs: ['Legs', 'pair of pants', 'pairs of pants'], boots: ['Boots', 'pair of boots', 'pairs of boots'], rod: ['Rod', 'rod', 'rods'],
@@ -71,7 +71,7 @@
     root.className = 'page aw';
     shown = { host: host, ctx: ctx, root: root };
     const won = A.list.filter((a) => (ctx.state.awards || {})[a.id]).length;
-    root.innerHTML = '<div class="aw-head"><h1>Achievements</h1><p><b>' + won + '</b> of ' + A.list.length + '</p></div>'
+    root.innerHTML = '<div class="aw-head"><h1>Awards</h1><p><b>' + won + '</b> of ' + A.list.length + '</p></div>'
       + '<div class="aw-top"><div class="seg views" role="group" aria-label="Show">' + TABS.map((t) => '<button data-aw="tab:' + t[0] + '" aria-pressed="' + (tab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>'
       + (tab === 'awards' ? '' : stageHTML(ctx)) + '</div>'
       + (tab === 'awards' ? listHTML(ctx) : closetHTML(ctx));

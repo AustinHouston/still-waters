@@ -8,6 +8,7 @@
   'use strict';
 
   const TIMEOUT_MS = 15000;
+  const INVITE = 'stillwaters.invite.v1'; // the friends link's code, kept until it is used: a friend who closes the sheet, or comes while the server is away, need not look for the message again
   const SPENT = 'stillwaters.welcome.v1';
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -33,6 +34,13 @@
       clearTimeout(limit);
     }
   }
+  function startOver() { // from the front, as somebody else. Not location.replace: the reload would overtake it and stay on the screen he was on
+    window.history.replaceState(null, '', location.pathname);
+    location.reload();
+  }
+  function invitation(code) { // keep it, or with nothing let it go
+    try { if (code) localStorage.setItem(INVITE, code); else localStorage.removeItem(INVITE); } catch (error) { /* storage blocked: it lasts as long as the page */ }
+  }
   function changed() { window.dispatchEvent(new Event('stillwaters:account')); }
   // An iPhone that puts the app on its Home Screen copies the sign-in there, but nothing the app itself kept. Then the server knows
   // who this is and the app does not, so it takes that person's record as if they had just signed in.
@@ -46,7 +54,7 @@
   function html(sprite) {
     if (!known) return '<h2>Sign in</h2><p class="st-quiet">' + (window.Persist.status().serverAt ? 'The server did not answer. Changes are kept on this phone and sent later.' : 'Everything is kept on this phone. Signing in starts once the app runs on your own server.') + '</p>';
     const row = (what, words, more) => '<button class="st-line" data-set="' + what + '"' + (more || '') + '><span>' + words + '</span>' + sprite('btn_next', 1) + '</button>';
-    if (!known.person) return '<h2>Sign in</h2>' + row('signin', known.accounts ? 'Sign in' : 'Make your account') + '<p class="st-quiet">' + (known.accounts ? 'Your verses and fish are kept with your name.' : 'The first account is the owner’s. Friends join with a link.') + '</p>';
+    if (!known.person) return '<h2>Sign in</h2>' + row('signin', known.accounts && !invited ? 'Sign in' : 'Make your account') + '<p class="st-quiet">' + (known.accounts ? 'Your verses and fish are kept with your name.' : 'The first account is the owner’s. Friends join with a link.') + '</p>';
     const others = known.people.filter((p) => p.id !== known.person.id);
     return '<h2>Signed in</h2><div class="ac-me"><b>' + esc(known.person.name) + '</b><button class="act frame lip" data-set="signout"' + (busy ? ' disabled' : '') + '>Sign out</button></div>'
       + (known.person.owner ? '<h2>Friends</h2>' + (others.length ? '<ul class="ac-people">' + others.map((p) => '<li><span>' + esc(p.name) + '</span>'
@@ -111,7 +119,7 @@
     busy = true;
     said = 'Saving';
     changed();
-    if (await window.Persist.leave(() => ask('sign-out', {}))) { location.replace(location.pathname); location.reload(); return; }
+    if (await window.Persist.leave(() => ask('sign-out', {}))) { startOver(); return; }
     busy = false;
     said = 'Still signed in: the server did not answer, and your last changes are only on this phone.';
     changed();
@@ -119,41 +127,60 @@
 
   // ---------- the sheet ----------
   // At the top of the screen, so that the keyboard never covers it. A real form, so that the phone offers to keep the password and to fill it in.
-  function open(opener, has) { // has: a friend who followed the link again, or on another phone, and only wants to sign in
+  // Someone who comes by the friends link has never seen the app, so theirs begins with the lake, the name and what it is for.
+  // dead: the link has stopped working, or the server does not answer, which is said before anything is asked for.
+  function open(opener, has, dead) { // has: a friend who followed the link again, or on another phone, and only wants to sign in
     const fresh = (!!invited && !has) || !known.accounts;
     const title = !fresh ? 'Sign in' : renewing ? 'New password' : 'Make your account';
+    const shut = '<button type="button" class="icon" data-close aria-label="Close">' + '<img class="px" data-sprite="btn_close" data-scale="2" alt="">' + '</button>';
+    const hello = invited && !renewing && !has;
     const sheet = document.createElement('dialog');
     sheet.className = 'ac-over';
     sheet.setAttribute('aria-label', title);
-    sheet.innerHTML = '<form class="ac-sheet" method="dialog"><div class="st-head"><h2>' + title + '</h2><button type="button" class="icon" data-close aria-label="Close">' + '<img class="px" data-sprite="btn_close" data-scale="2" alt="">' + '</button></div>'
+    sheet.innerHTML = '<form class="ac-sheet' + (hello ? ' hello' : '') + '" method="dialog">'
+      + (hello ? '<div class="ac-lake"><div><canvas aria-hidden="true"></canvas></div>' + shut + '</div><h1>Still Waters</h1><p class="ac-what">Learn Bible verses, a few minutes a day.</p>' : '<div class="st-head"><h2>' + title + '</h2>' + shut + '</div>')
+      + (dead ? '<p class="ac-said" role="alert">' + esc(dead) + '</p><button type="button" class="go frame lip" ' + (known ? 'data-has>I have an account' : 'data-again>Try again') + '</button></form>' : (hello ? '<h2>' + title + '</h2>' : '')
       + '<label>Name<input name="username" autocomplete="username" autocapitalize="words" spellcheck="false" maxlength="24" required></label>'
       + '<label>Password<input name="password" type="password" autocomplete="' + (fresh ? 'new-password' : 'current-password') + '" maxlength="200"' + (fresh ? ' minlength="8"' : '') + ' required>' + (fresh ? '<small>8 characters or more</small>' : '') + '</label>'
-      + '<p class="ac-said" role="alert"></p><button class="go frame lip">' + (fresh ? 'Start' : 'Sign in') + '</button>'
-      + (invited && !renewing && known.accounts ? '<button type="button" class="undo ac-has" data-has>' + (fresh ? 'I have an account' : 'I am new here') + '</button>' : '') + '</form>';
+      + '<p class="ac-said" id="acsaid" role="alert"></p><button class="go frame lip">' + (fresh ? 'Start' : 'Sign in') + '</button>'
+      + (invited && !renewing && known.accounts ? '<button type="button" class="undo ac-has" data-has>' + (fresh ? 'I have an account' : 'I am new here') + '</button>' : '') + '</form>');
     document.getElementById('app').appendChild(sheet);
     window.PX.hydrate(sheet);
     const form = sheet.firstChild;
     const button = form.querySelector('.go');
-    sheet.addEventListener('close', () => { sheet.remove(); if (opener && opener.isConnected) opener.focus(); });
-    sheet.addEventListener('click', (e) => { if (e.target.closest('[data-has]')) { sheet.close(); open(null, fresh); } else if (e.target === sheet || e.target.closest('[data-close]')) sheet.close(); });
-    form.addEventListener('submit', async (e) => {
+    const paint = () => {
+      const phase = document.documentElement.dataset.phase;
+      const night = ['golden', 'dusk', 'night'].includes(phase);
+      window.SceneView.want(phase);
+      if (sheet.isConnected && window.SceneView.loaded(phase)) window.SceneView.draw(sheet.querySelector('canvas'), { box: sheet.querySelector('.ac-lake > div'), phase: phase, now: 0, reduced: true, pose: 'idle', lit: night, fish: [], held: null });
+    };
+    if (hello) window.addEventListener('stillwaters:scene', paint);
+    sheet.addEventListener('close', () => { window.removeEventListener('stillwaters:scene', paint); sheet.remove(); if (opener && opener.isConnected) opener.focus(); });
+    sheet.addEventListener('click', (e) => { if (e.target.closest('[data-has]')) { sheet.close(); open(null, fresh); } else if (e.target.closest('[data-again]')) { sheet.close(); welcome(); } else if (e.target === sheet || e.target.closest('[data-close]')) sheet.close(); });
+    if (!dead) form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (button.disabled) return;
       button.disabled = true;
       form.querySelector('[role="alert"]').textContent = '';
+      form.querySelectorAll('input').forEach((input) => { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); });
       try {
         const answer = await ask(fresh ? 'join' : 'sign-in', { name: form.elements.username.value, password: form.elements.password.value, code: fresh ? invited : '' });
         if (fresh && invited && !answer.person.record) try { localStorage.setItem(SPENT, '1'); } catch (error) { /* the sample stays until he clears it */ }
+        invitation('');
         await window.Persist.enter(answer.person);
-        location.replace(location.pathname);
-        location.reload(); // the address may differ only after the #, which loads nothing
+        startOver();
       } catch (error) {
         form.querySelector('[role="alert"]').textContent = error.message || 'That did not work. Try again.';
         button.disabled = false;
+        if (error.code === 'offline') { button.focus(); return; }
+        const wrong = form.elements[fresh && !['taken', 'bad_name'].includes(error.code) || !fresh ? 'password' : 'username'];
+        wrong.setAttribute('aria-invalid', 'true');
+        wrong.setAttribute('aria-describedby', 'acsaid');
+        wrong.focus();
       }
     });
     sheet.showModal();
-    form.elements.username.focus();
+    if (hello) paint(); else form.elements.username.focus(); // no keyboard over the welcome
   }
 
   // An invitation: kept out of the address at once, then the sheet opens as soon as the server has said it is there.
@@ -162,17 +189,27 @@
     if (!code) return;
     invited = code[2];
     renewing = code[1] === 'newpass';
-    window.history.replaceState(window.history.state, '', '#settings');
-    learn().then(() => {
-      if (!known) return;
-      if (known.person && !renewing) { invited = ''; location.replace('#today'); learn(); return; } // the link kept in a message and used to open the app
-      open(null);
+    if (!renewing) invitation(invited);
+    const up = document.querySelector('.ac-over');
+    if (up) up.close(); // another link, while the sheet of the first is still up
+    window.history.replaceState(window.history.state, '', '#today');
+    welcome();
+  }
+  function welcome() {
+    learn().then(async () => {
+      if (!known) { open(null, false, 'The server did not answer.'); return; }
+      if (known.person && !renewing) { invited = ''; invitation(''); learn(); return; } // the link kept in a message and used to open the app
+      let dead = '';
+      try { await ask('join', { name: '', password: '', code: invited }); } catch (error) { if (error.code === 'bad_invite') dead = error.message; } // the link is looked at before the name and password are, so this only asks whether it still works
+      open(null, false, dead);
+      if (dead) { invited = ''; invitation(''); }
     });
   }
   arrive();
+  if (!invited) try { invited = localStorage.getItem(INVITE) || ''; if (invited) welcome(); } catch (error) { /* storage blocked */ }
   if (!invited) learn();
   window.addEventListener('hashchange', arrive, true);
   window.addEventListener('online', learn);
 
-  window.Account = { html: html, press: press };
+  window.Account = { html: html, press: press, isFriend: () => !!known && !!known.person && !known.person.owner };
 })();

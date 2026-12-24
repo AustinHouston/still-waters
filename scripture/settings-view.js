@@ -335,6 +335,7 @@
   }
   // The meter nearest its limit, of those that count calls (the others have a unit of their own).
   function apiHTML() {
+    if (window.Account.isFriend()) return ''; // the owner's to watch, like the inbox
     const all = ((window.USAGE && window.USAGE.providers) || []).flatMap((p) => p.meters).filter((m) => !m.unit && m.limit);
     const m = all.sort((a, b) => b.used / b.limit - a.used / a.limit)[0];
     const part = m ? m.used / m.limit : 0;
@@ -342,7 +343,7 @@
       + (window.USAGE_LIVE ? '' : '<span class="tag">sample</span>') + ctx.sprite('btn_next', 1) + '</a>';
   }
   function inboxHTML() {
-    if (!inbox) return '';
+    if (!inbox || window.Account.isFriend()) return '';
     const list = inbox.messages || [];
     const count = list.filter((m) => !m.read).length;
     const line = '<h2>Inbox</h2><button class="st-line" data-set="inbox" aria-expanded="' + inboxOpen + '"><span>' + (inbox.locked ? 'Locked' : count ? count + ' new' : list.length ? num(list.length) + (list.length === 1 ? ' message' : ' messages') : 'Empty') + '</span>' + ctx.sprite('btn_next', 1) + '</button>';
