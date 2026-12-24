@@ -122,6 +122,7 @@
   calm.addEventListener('change', () => { reduced = calm.matches; });
 
   const root = document.documentElement;
+  root.classList.toggle('athome', !!navigator.standalone || window.matchMedia('(display-mode: standalone)').matches);
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   const app = document.getElementById('app');
   const view = document.getElementById('view');
@@ -2062,15 +2063,15 @@
   // state.wall is the ordered list of hung fish, last on top: { id, x, y }, with x and y the fish's centre as fractions
   // of that free part, so an arrangement survives a different screen. On the wall one sprite pixel is (size + 1) CSS pixels.
   function cabin() { return !!(window.CabinView && !window.CabinView.failed()); } // its measures are known before its pictures are in
-  // Paint the room into its canvas; CabinView sizes it. Returns where plaques may hang, in CSS px: { x, y, w, h, wide, deep, from }. w and h are the
-  // part over the hearth, which a fish's place is a share of; the wall goes on to wide, and past from it goes down to deep. The rest scrolls into view.
+  // Paint the room into its canvas; CabinView sizes it. Returns where plaques may hang, in CSS px: { x, y, w, h, back, wide, deep, from, home }. w and h are the
+  // part over the hearth, which a fish's place is a share of; the wall goes on to wide, and past from it goes down to deep; to the left it goes on to -back. The rest scrolls into view, home being the hearth.
   function drawRoom(c, now) {
     const sky = SKY[phase].bands;
     window.CabinView.furnish(state.room);
     const at = window.CabinView.draw(c, { now: now, reduced: reduced, sky: [sky[0], sky[sky.length - 1]] });
     if (!at) return null;
     const low = Math.max(0, (parseFloat(getComputedStyle(practice).paddingTop) || 0) - at.hang.y); // nothing hangs behind the phone's status bar
-    return Object.assign(at.hang, { y: at.hang.y + low, h: at.hang.h - low, deep: at.hang.deep - low });
+    return Object.assign(at.hang, { home: at.home, y: at.hang.y + low, h: at.hang.h - low, deep: at.hang.deep - low });
   }
   function wallBox() {
     const box = view.querySelector('.hang');
@@ -2085,9 +2086,9 @@
     wall.remove();
     return hang || { w: view.clientWidth, h: view.clientHeight };
   }
-  // All of the wall, and what of it is not for plaques: the stretch over the hearth ends higher than the rest.
-  const whole = (box) => ({ w: box.wide || box.w, h: box.deep || box.h });
-  const ledge = (box) => (box.wide ? [{ x: -9, y: box.h + 4, w: box.from + 9, h: box.deep }] : []);
+  // All of the wall, from x to w, and what of it is not for plaques: over the hearth and the door it ends higher than over the far end.
+  const whole = (box) => ({ x: -(box.back || 0), w: box.wide || box.w, h: box.deep || box.h });
+  const ledge = (box) => (box.wide ? [{ x: -box.back - 9, y: box.h + 4, w: box.back + box.from + 9, h: box.deep }] : []);
   const boards = {}; // plaques, by fish and tier: { url, w, h, x, y } in art pixels, x and y where the fish's box sits on it
   function boardFor(name, least) { // least: the narrowest it may be, in art pixels, to carry its plate
     const key = name + '|' + least;
@@ -2141,7 +2142,7 @@
       if (at > hi) at = Math.floor(hi / WALL_PX) * WALL_PX;
       return at;
     };
-    const left = snap(m.x * box.w - g.fw / 2, g.fx, whole(box).w - g.bw + g.fx) - g.fx;
+    const left = snap(m.x * box.w - g.fw / 2, whole(box).x + g.fx, whole(box).w - g.bw + g.fx) - g.fx;
     return { left: left, top: snap(m.y * box.h - g.fh / 2, g.fy, footAt(left, box) - g.bh + g.fy) - g.fy };
   }
   function footAt(left, box) { return left >= box.from + 4 ? box.deep : box.h; } // how far down the wall goes for a plaque this far along it
@@ -2250,7 +2251,7 @@
     const inside = cabin();
     const top = '<h1 class="spoken">Trophies</h1>';
     const along = view.querySelector('.along');
-    const across = along ? along.scrollLeft : 0; // he comes in by the hearth, and stays where he went
+    const across = along ? along.scrollLeft : null; // he comes in by the hearth, and stays where he went
     view.innerHTML = inside
       ? '<div class="wall cabin" role="group" aria-label="Trophies">' + top + '<div class="along"><canvas class="room" role="img" aria-label="Inside the cabin, with a fire burning"></canvas><div class="hang"></div></div></div>'
       : '<div class="wall" role="group" aria-label="Trophies">' + top + '<div class="wallbox hang">'
@@ -2287,7 +2288,7 @@
     }
     if (inside) {
       const strip = wall.querySelector('.along');
-      strip.scrollLeft = across;
+      strip.scrollLeft = across === null ? area.home : across;
       const fresh = justHung && strip.querySelector('.trophy.drop');
       if (fresh) reveal(strip, fresh);
       wall.insertAdjacentHTML('beforeend', [[-1, 'btn_back', 'left'], [1, 'btn_next', 'right']].map((b) => '<button class="pan ' + b[2] + ' frame lip" data-act="pan" data-by="' + b[0] + '" aria-label="More of the cabin, to the ' + b[2] + '">' + sp(b[1], 2) + '</button>').join(''));
@@ -2317,10 +2318,11 @@
   // Where there is no free spot, things are drawn smaller instead (caps): a fish that grew waits at its old size until there is room.
   // Until he moves one himself (m.hand), the wall is laid out in CabinView's rows, afresh for each size of wall. state.hung is the cabin the
   // places were chosen in: a wall arranged in an older one is laid out once more, in the order it hung in.
-  // The wall goes on past the hearth: what hangs out there is laid out there, and nothing goes from one part to the other by itself.
+  // The wall goes on past the hearth, both ways: what hangs out there is laid out there, and nothing goes from one part to another by itself.
   function layOut(box) {
-    const near = hungFish().filter((m) => !box.wide || m.x <= 1);
-    const far = hungFish().filter((m) => !near.includes(m));
+    const near = hungFish().filter((m) => !box.wide || (m.x >= 0 && m.x <= 1));
+    const far = hungFish().filter((m) => box.wide && m.x > 1);
+    const door = hungFish().filter((m) => box.wide && m.x < 0);
     const lay = (list, area, x) => {
       const geoms = list.map((m) => mountGeom(m.id, box.h));
       const spots = window.CabinView.places(geoms.map((g) => ({ w: g.bw, h: g.bh })), area);
@@ -2330,8 +2332,9 @@
       caps = { all: most };
       const here = lay(near, box, 0);
       const there = here && (far.length ? lay(far, { w: box.wide - box.from - 4, h: box.deep }, box.from + 4) || lay(far, { w: box.wide - box.w - 36, h: box.h }, box.w + 36) : []);
-      if (!there) continue;
-      here.concat(there).forEach((t) => { centreFrom(t.m, t.g, t.x, t.y, box); t.m.s = sizeOf(t.m.id); });
+      const byDoor = there && (door.length ? lay(door, { w: box.back - 36, h: box.h }, -box.back) : []);
+      if (!byDoor) continue;
+      here.concat(there, byDoor).forEach((t) => { centreFrom(t.m, t.g, t.x, t.y, box); t.m.s = sizeOf(t.m.id); });
       state.most = most;
       return true;
     }
@@ -2369,9 +2372,9 @@
       if (near && clear(t.x, t.y)) return done.concat({ t: t, x: t.x, y: t.y, w: t.w, h: t.h });
       let best = null;
       for (let y = 0; y + t.h <= all.h; y += WALL_PX * 2) {
-        for (let x = 0; x + t.w <= all.w; x += WALL_PX * 2) {
+        for (let x = all.x; x + t.w <= all.w; x += WALL_PX * 2) {
           if (near && Math.abs(x - t.x) > W) continue; // a step aside, not a walk to the other end of the room
-          const far = near ? Math.hypot(x - t.x, y - t.y) : (x + t.w > W ? 1e7 : 0) + y * W + x;
+          const far = near ? Math.hypot(x - t.x, y - t.y) : (x < 0 || x + t.w > W ? 1e7 : 0) + y * W + x;
           if ((!best || far < best.far) && clear(x, y)) best = { x: x, y: y, far: far };
         }
       }
@@ -2429,9 +2432,13 @@
         const full = state.most || GROW_DAYS.length + 1;
         const on = (x) => { one.x = x; return layOut(box) ? state.most : 0; };
         state.wall.push(one);
-        let most = on(0.5);
-        if (most < full && box.wide && on(2) <= most) most = on(0.5); // rather at the far end than have the others drawn smaller
-        room = !!(most || one.x > 1);
+        let best = 0.5;
+        let most = on(best);
+        (box.wide ? [2, -1] : []).forEach((x) => { // rather at the far end or by the door than have the others drawn smaller
+          const there = most < full ? on(x) : 0;
+          if (there > most) { most = there; best = x; }
+        });
+        room = !!on(best);
         if (!room) { state.wall.pop(); layOut(box); }
       } else for (let most = state.most || GROW_DAYS.length + 1; !room && most >= 2; most--) { // his own places stay; all of it a little smaller if it must be
         caps = Object.assign({}, caps, { all: most });
@@ -3093,6 +3100,7 @@
     if (s && rillAnim && rillAnim.done) return; // a fish has the screen: what comes next is drawn when it is done
     practice.classList.remove('busy');
     themeMeta.setAttribute('content', s && s.finished ? paint(2) : tok.ground); // the bar above the page goes on from what is at its top
+    root.style.setProperty('--lid', s && s.finished ? paint(2) : 'var(--ground)');
     if (!s) { practice.innerHTML = ''; practice.classList.remove('typing', 'working'); return; }
     if (s.finished) {
       const enter = !!practice.querySelector('.deck'); // it has just been finished, not reopened
@@ -3548,7 +3556,7 @@
   function follow() { // the fish is where the finger is, on whatever part of the wall is under it
     const box = wallBox();
     const g = mountGeom(drag.id, box.h);
-    const left = Math.max(0, Math.min(whole(box).w - g.bw, drag.left0 + drag.x - drag.x0 + (drag.strip ? drag.strip.scrollLeft - drag.s0 : 0)));
+    const left = Math.max(whole(box).x, Math.min(whole(box).w - g.bw, drag.left0 + drag.x - drag.x0 + (drag.strip ? drag.strip.scrollLeft - drag.s0 : 0)));
     drag.el.style.left = left + 'px';
     drag.el.style.top = Math.max(0, Math.min(footAt(left, box) - g.bh, drag.top0 + drag.y - drag.y0)) + 'px';
   }
@@ -3604,7 +3612,7 @@
     const again = view.querySelector('.trophy[data-id="' + id + '"]');
     if (again) again.focus({ preventScroll: true });
   }
-  function sayPlace(m) { spoken.textContent = refOf(m.id) + ' moved, ' + Math.round(m.x * wallBox().w / whole(wallBox()).w * 100) + '% across, ' + Math.round(m.y * wallBox().h / whole(wallBox()).h * 100) + '% down'; }
+  function sayPlace(m) { spoken.textContent = refOf(m.id) + ' moved, ' + Math.round((m.x * wallBox().w - whole(wallBox()).x) / (whole(wallBox()).w - whole(wallBox()).x) * 100) + '% across, ' + Math.round(m.y * wallBox().h / whole(wallBox()).h * 100) + '% down'; }
   // Without dragging: Move in a trophy's sheet picks it up, and the next tap on the wall is where it goes.
   function stopMoving() {
     const id = moving;

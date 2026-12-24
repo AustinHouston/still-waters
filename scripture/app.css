@@ -126,6 +126,14 @@ img.px[data-sprite^='fish_'], img.px[data-crop]:not(.flat) {
 }
 #view { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--line) transparent; } /* no anchoring: it would push back while a carried row scrolls the list */
 #view:focus { outline: none; }
+/* On the home screen, iOS 26 and later blur the top 100px or so of a web app, scrolled or not, unless something of one plain colour is fixed there:
+   full width, more than 10px high. So this is, always in the colour of what lies under it. A gradient, or a bar that scrolls, does not count. */
+#lid { display: none; position: fixed; z-index: 30; top: 0; left: 0; right: 0; height: max(11px, env(safe-area-inset-top)); background-color: var(--lid, var(--ground)); pointer-events: none; }
+.athome #lid { display: block; } /* set by app.js when it was opened from the home screen */
+body:has(.wall.cabin):has(#practice[hidden]) #lid { background-color: #191621; } /* the roof */
+body:has(#sheet:not([hidden])) #lid, body:has(.st-over) #lid { background-color: color-mix(in srgb, var(--ground) 28%, #040816); } /* behind a sheet */
+body:has(#signline:not([hidden])) #lid { background-color: var(--accent); }
+body:has(.unsaved) #lid { background-color: var(--warn); }
 .page { padding: env(safe-area-inset-top) 16px 20px; }
 #cta { padding: 10px 20px 24px; } /* clear of the raised tab */
 #cta:empty { display: none; }
@@ -528,7 +536,7 @@ button.month:active { background: var(--panel); }
   background: var(--ground);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-.pbar { display: flex; align-items: center; gap: 8px; padding: 10px 14px 6px 10px; }
+.pbar { display: flex; align-items: center; gap: 8px; padding: 11px 14px 6px 10px; }
 .steps { flex: 1; }
 .steps button { flex: 1; min-width: 0; padding: 0 2px; font-size: 0.9375rem; font-weight: 600; }
 .seg { display: flex; justify-self: center; background: var(--panel); }

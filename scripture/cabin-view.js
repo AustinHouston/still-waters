@@ -1,7 +1,7 @@
 // cabin-view.js — draws the painted cabin on the Trophies screen, the wooden plaques the fish hang on, and finds each plaque its place.
 // The pictures are made by tools/cabin_scene.py into scripture/cabin/: ceiling.png (the roof, held to the top of the screen), wall.png
 // (logs, repeats upward: the part that stretches), room-0..3.png (the hearth scene, held to the bottom, once for each breath of the
-// firelight), far-*.png (the far end of the same room, which scrolls into view), fire.png and cabin-data.js (where everything goes). See DOCK-ART-NOTES.md. They are fetched on the first visit (want). If
+// firelight), door-*.png and far-*.png (the entryway to its left and the far end to its right, which scroll into view), fire.png and cabin-data.js (where everything goes). See DOCK-ART-NOTES.md. They are fetched on the first visit (want). If
 // they cannot be, failed() turns true and app.js falls back on its older wall. What he has won for the room (furnish) is one picture each,
 // item-*.png, fetched when it is first put there, and thumbs.png shows them all alone (thumb).
 (function () {
@@ -20,6 +20,7 @@
   let fire = null;
   let roof = null;
   let far = [];              // the same three pictures of the far end: wall, roof, room
+  let door = [];             // and of the entryway
   const items = {};          // id -> its picture, or true while it is on its way
   let here = {};             // slot -> id: what stands in the room
   let alone = null;          // thumbs.png, or true while it is on its way
@@ -33,14 +34,15 @@
     if (asked || !D) return;
     asked = true;
     failed = false;
-    const names = ['wall', 'fire', 'ceiling', 'far-wall', 'far-ceiling', 'far-room'];
+    const names = ['wall', 'fire', 'ceiling', 'far-wall', 'far-ceiling', 'far-room', 'door-wall', 'door-ceiling', 'door-room'];
     for (let i = 0; i < D.rooms; i++) names.push('room-' + i);
     Promise.all(names.map((n) => image('cabin/' + n + '.png'))).then((imgs) => {
       wall = imgs[0];
       fire = imgs[1];
       roof = imgs[2];
       far = imgs.slice(3, 6);
-      rooms.push(...imgs.slice(6));
+      door = imgs.slice(6, 9);
+      rooms.push(...imgs.slice(9));
       loaded = true;
       tell();
     }, () => { failed = true; tell(); });
@@ -78,10 +80,11 @@
   }
 
   // o: { now, reduced, sky: [top, bottom] }. The canvas is as high as its parent box and as wide as the whole room, which is wider than the
-  // box and scrolls in it; at its left end the hearth stands where it always has.
+  // box and scrolls in it; the hearth stands in the middle of it, and home is how far to scroll for it to stand in the middle of the box.
   // Returns the scale (CSS px per art px) and the stretch of clear wall for plaques, in CSS px from the canvas's top-left. hang.w and hang.h
-  // are the part over the hearth: a plaque's place is kept as a share of those, so it stays where it was however long the wall is. wide and
-  // deep are the whole of it, and from is where the deeper part begins, over the low furniture. over is the middle of the mantel.
+  // are the part over the hearth: a plaque's place is kept as a share of those, so it stays where it was however long the wall is. The wall
+  // goes on to the left as far as -back and to the right as far as wide; deep is how low it goes from `from` on, over the low furniture there.
+  // over is the middle of the mantel.
   function draw(c, o) {
     const cw = c.parentElement.clientWidth;
     const ch = c.parentElement.clientHeight;
@@ -90,8 +93,8 @@
     const scale = Math.max(2, Math.min(Math.floor(cw / (D.safe[1] - D.safe[0])), Math.floor(ch / (D.band + CLEAR_WALL))));
     const V = Math.ceil(cw / scale);
     const H = Math.ceil(ch / scale);
-    const ox = Math.round((V - D.w) / 2);
-    const W = Math.max(V, ox + D.wide);
+    const W = D.left + D.wide; // the app is never so wide that all of it shows
+    const at = D.left - Math.round((V - D.w) / 2); // the first column on the screen when he comes in
     if (c.width !== W || c.height !== H) {
       c.width = W;
       c.height = H;
@@ -100,13 +103,14 @@
       c._cabin = null;
     }
     const eaves = Math.max(ROOF_LEAST, Math.min(D.ceiling.h, Math.round((H - 230) * 0.32))); // the roof comes down this far: taller screens see more of it
-    paint(c, eaves, o, ox);
+    paint(c, eaves, o, D.left);
     const top = eaves + HANG_TOP;
-    const over = ox + D.fire.x + D.fire.w / 2 - HANG_SIDE;
+    const over = D.left - at + D.fire.x + D.fire.w / 2 - HANG_SIDE;
     const h = Math.max(0, (H - D.band - top) * scale);
     return {
       scale: scale,
-      hang: { x: HANG_SIDE * scale, y: top * scale, w: cw - 2 * HANG_SIDE * scale, h: h, over: over * scale, wide: (W - 2 * HANG_SIDE) * scale, deep: h + (D.far.foot - (D.h - D.band)) * scale, from: (ox + D.far.from - HANG_SIDE) * scale },
+      home: at * scale,
+      hang: { x: (at + HANG_SIDE) * scale, back: at * scale, y: top * scale, w: cw - 2 * HANG_SIDE * scale, h: h, over: over * scale, wide: (W - at - 2 * HANG_SIDE) * scale, deep: h + (D.far.foot - (D.h - D.band)) * scale, from: (D.left - at + D.far.from - HANG_SIDE) * scale },
     };
   }
 
@@ -159,29 +163,27 @@
     ctx.clearRect(0, 0, W, H);
 
     // a. The wall above the hearth scene, one repeat on another.
-    for (let y = oy - D.tile; y > -D.tile; y -= D.tile) { ctx.drawImage(wall, ox, y); ctx.drawImage(far[0], ox + D.w, y); }
+    for (let y = oy - D.tile; y > -D.tile; y -= D.tile) { ctx.drawImage(door[0], ox - D.left, y); ctx.drawImage(wall, ox, y); ctx.drawImage(far[0], ox + D.w, y); }
 
     // b. The sky, then the room over it: the window panes are only a thin film with the far shore in it.
-    [D.window, D.window2].forEach((g) => {
+    [D.window, D.window2, D.panes].forEach((g) => {
       const sky = ctx.createLinearGradient(0, oy + g.y, 0, oy + g.y + g.h);
       sky.addColorStop(0, o.sky[0]);
       sky.addColorStop(1, o.sky[1]);
       ctx.fillStyle = sky;
       ctx.fillRect(ox + g.x, oy + g.y, g.w, g.h);
     });
+    ctx.drawImage(door[2], ox - D.left, oy);
     ctx.drawImage(rooms[breath], ox, oy);
     ctx.drawImage(far[2], ox + D.w, oy);
 
     // c. The flames.
     ctx.drawImage(fire, flame * D.fire.w, 0, D.fire.w, D.fire.h, ox + D.fire.x, oy + D.fire.y, D.fire.w, D.fire.h);
 
-    // d. The roof, with its shadow on the wall. On a window wider than the picture its edge columns are carried outward: logs and beam simply run on.
+    // d. The roof, with its shadow on the wall.
+    ctx.drawImage(door[1], ox - D.left, eaves - D.ceiling.h);
     ctx.drawImage(roof, ox, eaves - D.ceiling.h);
     ctx.drawImage(far[1], ox + D.w, eaves - D.ceiling.h);
-    if (ox > 0) {
-      ctx.drawImage(c, ox, 0, 1, H, 0, 0, ox, H);
-      if (W > ox + D.wide) ctx.drawImage(c, ox + D.wide - 1, 0, 1, H, ox + D.wide, 0, W - ox - D.wide, H);
-    }
 
     // e. What he has won, back to front, each with its small stepped glow if it gives light. Under a low roof nothing hangs from it.
     things.forEach((i) => {
@@ -189,7 +191,7 @@
       ctx.drawImage(items[i.id], i.frame * i.t.w, 0, i.t.w, i.t.h, i.x, i.y, i.t.w, i.t.h);
       (i.t.glow || []).forEach((g) => shine(ctx, ox + g[0], (i.roof ? eaves : oy) + g[1], g[2]));
     });
-    shine(ctx, ox + D.lamp[0], oy + D.lamp[1], D.lamp[2] + breath % 2); // and the lamp on the workbench
+    [D.lamp, D.porch].forEach((l) => shine(ctx, ox + l[0], oy + l[1], l[2] + breath % 2)); // and the lamp on the workbench, and the lantern by the door
   }
   function shine(ctx, x, y, reach) {
     ctx.fillStyle = 'rgba(255, 190, 104, 0.055)';
@@ -336,15 +338,16 @@
   }
 
   // The best free place for one more plaque on a wall the owner has arranged by hand: the spot with the most air round it, the nearest to the
-  // middle of the wall among equals. taken: [{ x, y, w, h }]. Returns { x, y } or null when nothing is left.
+  // middle of the wall among equals. taken: [{ x, y, w, h }]. area: { w, h, x }, x being where it begins if not at 0. Returns { x, y } or null when nothing is left.
   function spot(size, taken, area) {
     let best = null;
+    const x0 = area.x || 0;
     for (let y = 0; y + size.h <= area.h; y += 6) {
-      for (let x = 0; x + size.w <= area.w; x += 6) {
+      for (let x = x0; x + size.w <= area.w; x += 6) {
         const air = taken.reduce((least, t) => Math.min(least, Math.max(t.x - x - size.w, x - t.x - t.w, t.y - y - size.h, y - t.y - t.h)), 24);
         if (air < 4) continue;
-        const edge = Math.min(x, y, area.w - x - size.w, area.h - y - size.h, 12) * 0.5;
-        const score = air + edge - Math.hypot((x + size.w / 2) / area.w - 0.5, (y + size.h / 2) / area.h - 0.42) * 14;
+        const edge = Math.min(x - x0, y, area.w - x - size.w, area.h - y - size.h, 12) * 0.5;
+        const score = air + edge - Math.hypot((x - x0 + size.w / 2) / (area.w - x0) - 0.5, (y + size.h / 2) / area.h - 0.42) * 14;
         if (!best || score > best.score) best = { x: x, y: y, score: score };
       }
     }
@@ -358,7 +361,7 @@
     if (clear(at.x, at.y)) return { x: at.x, y: at.y };
     let best = null;
     for (let y = 0; y + size.h <= area.h; y += 3) {
-      for (let x = 0; x + size.w <= area.w; x += 3) {
+      for (let x = area.x || 0; x + size.w <= area.w; x += 3) {
         const far = Math.hypot(x - at.x, y - at.y);
         if ((!best || far < best.far) && clear(x, y)) best = { x: x, y: y, far: far };
       }
