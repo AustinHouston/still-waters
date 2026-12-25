@@ -171,7 +171,7 @@
   let justAdded = null;   // { key, id }: the verse just chosen on Add, so its row can drop into place
   let preview = null;     // a phase being previewed for this visit; null follows the clock
   let phase = null;
-  let themed = null;      // the theme the page is drawn in
+  let themed = null;      // the theme the page is drawn in, and whether light or dark
   let rillAnim = null;    // { kind: 'catch' | 'flee' | 'special', id, t0, done }
   const tok = {};         // water colours read from the CSS tokens of the current phase
 
@@ -612,10 +612,11 @@
   function applyPhase() {
     const p = preview || phaseAt(hourNow());
     const theme = (state && state.theme) || 'lake';
-    if (p === phase && theme === themed) return false;
+    const shade = window.Themes ? window.Themes.shade(state && state.shade) : 'dark'; // his choice, or as the phone is
+    if (p === phase && theme + shade === themed) return false;
     phase = p;
-    themed = theme;
-    if (window.Themes) window.Themes.apply(theme, p); else root.dataset.phase = p;
+    themed = theme + shade;
+    if (window.Themes) window.Themes.apply(theme, p, shade); else root.dataset.phase = p;
     const cs = getComputedStyle(root);
     ['w1', 'w2', 'w3', 'w4', 'ground', 'shadow', 'ghost', 'gold', 'brass'].forEach((k) => { tok[k] = cs.getPropertyValue('--' + k).trim(); });
     Object.keys(layers).forEach((k) => { delete layers[k]; });

@@ -5,6 +5,7 @@
 .st-set.prog { padding: 12px var(--pad) var(--pad); }
 .st-set .daybs { margin: 8px -6px -4px; }
 .st-verses .daybs + h2 { margin-top: 24px; }
+.st-look .st-themes { margin-top: var(--block); }
 .st-set .dayb[aria-pressed='true'], .st-set .act.sure, .st-over .go, .st-over .act.sure { color: var(--mark-ink, var(--ink)); }
 
 /* A theme shown as the app itself in small: the painting, two verses, the button. Its colours are set on the tile, so everything in it is drawn from the same tokens as the real thing. */

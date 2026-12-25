@@ -150,8 +150,8 @@ img.px[data-sprite^='fish_'], img.px[data-crop]:not(.flat) {
 .frame.lip { box-shadow: var(--frame), inset 0 -6px 0 var(--lip); }
 .frame.lip:active { transform: translateY(2px); box-shadow: var(--frame), inset 0 -3px 0 var(--lip); }
 
-:root[data-theme='paper'] img:is([data-sprite='btn_back'], [data-sprite='btn_next'], [data-sprite='btn_close'], [data-sprite='btn_plus']) { filter: brightness(0.55); } /* cream signs on a cream page */
-:root[data-theme='paper'] .pan img { filter: none; }
+:root[data-shade='light'] img:is([data-sprite='btn_back'], [data-sprite='btn_next'], [data-sprite='btn_close'], [data-sprite='btn_plus']) { filter: brightness(0.55); } /* cream signs on a pale page */
+:root[data-shade='light'] :is(.pan, .tlid, .tray) img:is([data-sprite='btn_back'], [data-sprite='btn_next']) { filter: none; } /* on dark wood and enamel */
 .icon { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
 .icon[aria-pressed='true'] { background: var(--fill); box-shadow: inset 0 calc(-1 * var(--u)) 0 var(--accent); }
 
@@ -718,6 +718,8 @@ button.month:active { background: var(--panel); }
 .big.again { background: var(--panel); --b: var(--line); --lip: var(--ground); }
 .big.got { color: var(--mark-ink); background: var(--good); --b: var(--good-edge); --lip: var(--good-lip); }
 .unfinished .big.got { color: var(--text); background: var(--panel); --b: var(--good); --lip: var(--ground); } /* in an exercise with words still to go: there, but not calling */
+.unfinished .big.got img { filter: brightness(0) invert(0.75); } /* its check is drawn for the bright button: on the panel it would be lost */
+:root[data-shade='light'] .unfinished .big.got img { filter: brightness(0) invert(0.35); }
 
 /* The end of a session: back at the dock with the catch. */
 .finview { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }

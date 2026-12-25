@@ -6,7 +6,7 @@
 //
 // ctx, from app.js: { state, save(), say(text), rerender(), sprite(name, scale), progress() }. progress() is the inside of the "Your progress"
 // panel. The controls that the app has always had (data-act: std, rday, export, import, own, ownno, ownyes) are answered by app.js, as before.
-// What is new here (data-set) is answered in this file: theme, sky, messages and the inbox.
+// What is new here (data-set) is answered in this file: theme, light or dark, sky, messages and the inbox.
 //
 // Kept in localStorage, beside the record and never in it:
 //   stillwaters.draft.v1     what is being written: { kind, text }
@@ -32,6 +32,7 @@
   const KINDS = [['help', 'Help', 'What do you need help with?'], ['bug', 'Bug', 'What went wrong?'], ['idea', 'Idea', 'What would you like?']];
   const VERSIONS = ['esv', 'nlt', 'nasb'];
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const SHADES = [['light', 'Light'], ['dark', 'Dark'], ['', 'System']]; // the last keeps nothing, and is what there is before anything is chosen
   const SKIES = [['', 'Clock'], ['dawn', 'Dawn', -44], ['day', 'Midday', -4], ['golden', 'Golden', -40], ['dusk', 'Dusk', -46], ['night', 'Night', -4]]; // and how far down each painting its sun, moon or glow is
   const TABS = { today: 'Today', history: 'History', add: 'Add', trophies: 'Trophies', awards: 'Awards' };
 
@@ -120,7 +121,7 @@
     const root = document.documentElement;
     const fault = read(FAULT);
     const theme = window.Themes.list.find((t) => t.id === root.dataset.theme) || window.Themes.list[0];
-    const all = { app: MADE, screen: window.innerWidth + ' x ' + window.innerHeight, browser: browser(), theme: theme.name + ', ' + root.dataset.phase, tab: TABS[from], server: served() ? 'server there' : 'no server' };
+    const all = { app: MADE, screen: window.innerWidth + ' x ' + window.innerHeight, browser: browser(), theme: theme.name + ' ' + root.dataset.shade + ', ' + root.dataset.phase, tab: TABS[from], server: served() ? 'server there' : 'no server' };
     if (fault && typeof fault.text === 'string' && Date.now() - fault.at < FAULT_DAYS * 86400000) all.error = fault.text;
     return all;
   }
@@ -310,8 +311,10 @@
   function themeHTML() {
     const phase = document.documentElement.dataset.phase;
     const on = document.documentElement.dataset.theme;
-    return '<h2>Theme</h2><div class="st-themes" role="group" aria-label="Theme">' + window.Themes.list.map((t) => {
-      const all = window.Themes.tokens(t.id, phase);
+    const how = SHADES.find((s) => s[0] === ctx.state.shade) || SHADES[2];
+    return '<h2>Theme</h2><div class="daybs" role="group" aria-label="Light or dark">' + SHADES.map((s) => '<button class="dayb" data-set="shade" data-v="' + s[0] + '" aria-pressed="' + (s === how) + '"' + (s[0] ? '' : ' aria-label="System, as this phone is"') + '>' + s[1] + '</button>').join('') + '</div>'
+      + '<div class="st-themes" role="group" aria-label="Theme">' + window.Themes.list.map((t) => {
+      const all = window.Themes.tokens(t.id, phase, document.documentElement.dataset.shade);
       return '<button data-set="theme" data-v="' + t.id + '" aria-pressed="' + (t.id === on) + '"><span class="st-pic"><span class="st-mini" aria-hidden="true" style="--k: 1; ' + Object.keys(all).map((name) => name + ': ' + all[name]).join('; ') + '">'
         + '<i class="st-lake" style="' + art(phase, -58, -62) + '"></i><span class="st-row">' + ctx.sprite('fish_bluegill', 1) + '<i></i></span><span class="st-row">' + ctx.sprite('fish_bluegill', 1) + '<i class="on"></i></span><i class="st-go"></i></span></span>'
         + '<span class="st-name">' + (t.id === on ? ctx.sprite('btn_check', 1) : '') + t.name + '</span></button>';
@@ -386,11 +389,11 @@
     if (!el) return;
     const what = el.dataset.set;
     if (window.Account.press(el)) return;
-    if (what === 'theme' || what === 'sky') {
-      if (what === 'theme') ctx.state.theme = el.dataset.v; else if (el.dataset.v) ctx.state.sky = el.dataset.v; else delete ctx.state.sky;
+    if (what === 'theme' || what === 'shade' || what === 'sky') {
+      if (el.dataset.v) ctx.state[what] = el.dataset.v; else delete ctx.state[what]; // nothing kept: as the phone is, or as the clock is
       ctx.save();
       ctx.rerender();
-      ctx.say(el.dataset.v ? el.textContent + ' ' + what : 'The sky follows the clock');
+      ctx.say(what === 'shade' ? (el.dataset.v ? el.textContent + ' colors' : 'Light or dark as this phone is') : el.dataset.v ? el.textContent + ' ' + what : 'The sky follows the clock');
     } else if (what === 'write') { gone = null; open(el); }
     else if (what === 'copy') copyOne(el);
     else if (what === 'remove') {
