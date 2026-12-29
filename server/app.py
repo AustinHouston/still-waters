@@ -10,7 +10,9 @@ Every /api route answers JSON. A failure is { "error": { "code", "message" } }, 
 bad_ref, no_such_verse, not_in_version, no_key, limit (also "resets": a date), upstream, offline,
 bad_state, too_large and stale (a refused PUT /api/state), bad_message, too_large, busy and full (a refused
 POST /api/message), private (the inbox, asked for by someone else), signin (sign in first), bad_signin, bad_name,
-taken, bad_password, bad_invite and wait (a refused sign-in), not_found (no such route) or server (a fault in this
+taken, bad_password, bad_invite and wait (a refused sign-in), bad_card (a refused PUT /api/card), bad_friend (a nibble, a verse or an
+answer that makes no sense, or for nobody), already (a second nibble in one day), busy (a sixth verse in one day), full (too many wait for
+that friend) and no_gift (not one that was sent to this person and waits), not_found (no such route) or server (a fault in this
 file; the details are printed here).
 
 People: until someone makes an account there is one record, kept for whoever comes. The first account made is the owner's and
@@ -21,6 +23,11 @@ Passwords are kept only as scrypt hashes, sign-ins and password links as SHA-256
 This is safe to put on the public internet through Tailscale Funnel (pi/public.sh). What that rests on: only 127.0.0.1 can connect here, so
 every request from outside comes through Tailscale, which writes X-Forwarded-For itself; wrong passwords are counted per address, per name
 and in all; a connection that stalls is dropped; and nothing but the app's own files is given to someone who has not signed in.
+
+Friends: everyone with an account sees everyone else's name and card (streak, fish count, this week's days, the latest rare catch, the cabin wall),
+which each phone sends by PUT /api/card. GET /api/friends answers all of them, with what waits for whoever asks. A nibble (POST /api/nibble) is a
+hello, once a day for each friend; a gift (POST /api/gift) is a verse for someone else, by its place alone; POST /api/gift-done says it was taken or
+put aside. The day is this machine's. Removing a person takes their card, nibbles and gifts along. No Bible text and no list of anyone's verses is in these tables.
 
 The app's own record (weeks, days, fish; never Bible text) is copied here by PUT /api/state. Earlier copies stay in the
 record table, so a bad one can be undone by hand: delete that person's newest rows and the one before them is current again.
@@ -50,7 +57,7 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -73,6 +80,12 @@ TRIES_ADDRESS, TRIES_NAME, TRIES_ALL, TRIES_SECONDS = 10, 40, 300, 900  # wrong 
 COMMON_PASSWORDS = 'password password1 password12 password123 passw0rd 12345678 123456789 1234567890 qwertyui qwerty12 qwerty123 qwertyuiop 1q2w3e4r iloveyou iloveyou1 sunshine princess football baseball superman welcome1 letmein1 trustno1 abcd1234 abc12345 jesus123 jesuschrist stillwaters'.split() + ['still waters']
 STALL_SECONDS, BODY_SECONDS, CONNECTIONS = 15, 30, 200  # how long a silent connection is kept, how long a whole body may take, and how many are answered at once
 PAGE_RULES = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+CARD_BYTES, FRIEND_BYTES = 10_000, 500  # a full wall is about 4,000
+CARD_DAYS, CARD_FISH, CARD_WALL = 5000, 200, 60  # the longest streak, the most fish found, and the most on a wall
+WALL_FROM, WALL_TO = -2, 4  # where a fish may hang: 0 to 1 is the middle of the cabin, below it the door, above it the far end
+SPECIES = '[A-Za-z_]{1,40}'  # the name of a fish, as in scripture/fish-1.js to fish-6.js
+CHAPTERS, VERSES = 150, 176  # the most chapters in any book, and the most verses in any chapter
+NIBBLE_DAYS, GIFTS_DAILY, GIFTS_WAITING = 7, 5, 20  # how long a nibble shows, how many verses one person sends in a day, and how many can wait for one person
 TOKEN_CHARS = 16  # a shorter CREATOR_TOKEN could be guessed, so it opens nothing
 STATE_COPIES, STATE_DAYS = 10, 30  # what is kept of it: the last copies, and the last one of each of the last days it changed
 ESV_DAILY_CALLS, ESV_HOURLY_CALLS, ESV_STORED_VERSES = 5000, 1000, 500
@@ -115,6 +128,9 @@ CREATE TABLE IF NOT EXISTS person (id INTEGER PRIMARY KEY AUTOINCREMENT, name TE
 CREATE TABLE IF NOT EXISTS sign_in (token TEXT PRIMARY KEY, person INTEGER, at TEXT);
 CREATE TABLE IF NOT EXISTS invite (code TEXT PRIMARY KEY, person INTEGER, at TEXT);
 CREATE TABLE IF NOT EXISTS friends_link (code TEXT);
+CREATE TABLE IF NOT EXISTS card (person INTEGER PRIMARY KEY, card TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS nibble (sender INTEGER, receiver INTEGER, day TEXT, PRIMARY KEY (sender, receiver, day));
+CREATE TABLE IF NOT EXISTS gift (id INTEGER PRIMARY KEY AUTOINCREMENT, sender INTEGER, receiver INTEGER, place TEXT, at TEXT, done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS message (number INTEGER PRIMARY KEY, id TEXT UNIQUE, kind TEXT, text TEXT, facts TEXT, at TEXT, read INTEGER DEFAULT 0);
 """
 
@@ -382,7 +398,7 @@ class Handler(SimpleHTTPRequestHandler):
             if path == '/api/remove':
                 if not me or not me[2] or wanted == me[0]:
                     raise ApiError(403, 'private', 'Only the owner can remove someone else.')
-                for table, column in (('sign_in', 'person'), ('invite', 'person'), ('person', 'id')):  # their record stays, in case it was a mistake: numbers are never given out twice
+                for table, column in (('sign_in', 'person'), ('invite', 'person'), ('card', 'person'), ('nibble', 'sender'), ('nibble', 'receiver'), ('gift', 'sender'), ('gift', 'receiver'), ('person', 'id')):  # their record stays, in case it was a mistake: numbers are never given out twice
                     db.execute(f'DELETE FROM {table} WHERE {column} = ?', (wanted,))
                 db.commit()
 
@@ -509,6 +525,70 @@ class Handler(SimpleHTTPRequestHandler):
             rows = db.execute('SELECT number, kind, text, facts, at, read FROM message ORDER BY number DESC').fetchall()
             return {'messages': [{'number': number, 'kind': kind, 'text': text, 'facts': json.loads(facts), 'at': at, 'read': bool(read)} for number, kind, text, facts, at, read in rows]}
 
+        # /api/card : a PUT of the sender's own card, { streak, best, fish, week, today, catch, wall }, as app.js makes it. ?who= as for /api/state, but it may be left out.
+        # /api/nibble { to } ; /api/gift { to, place: { book, chapter, first, last } } ; /api/gift-done { id }
+        # Without accounts there is nobody to send to, so these want someone signed in even then.
+        if (self.command, path) in (('PUT', '/api/card'), ('POST', '/api/nibble'), ('POST', '/api/gift'), ('POST', '/api/gift-done')):
+            code, most = ('bad_card', CARD_BYTES) if path == '/api/card' else ('bad_friend', FRIEND_BYTES)
+            if not me or query.get('who', str(me[0])) != str(me[0]):
+                raise ApiError(401, 'signin', 'Someone else is signed in.' if me else 'Sign in first.')
+            if self.headers.get_content_type() != 'application/json':  # a form on some other site can post here, but not as JSON
+                raise ApiError(415, code, 'Send it as JSON.')
+            length = self.headers.get('Content-Length', '')
+            if not re.fullmatch('[0-9]{1,12}', length):
+                raise ApiError(411, code, 'Say how long it is.')
+            if int(length) > most:
+                raise ApiError(413, code, 'That is too long.')
+            try:
+                body = json.loads(self.body(int(length)))
+                if path == '/api/card':
+                    week, wall, latest = body['week'], body['wall'], body['catch']
+                    counts = [(body['streak'], CARD_DAYS), (body['best'], CARD_DAYS), (body['fish'], CARD_FISH), (body['today'], 1), *((day, 1) for day in week)]
+                    good = body.keys() == {'streak', 'best', 'fish', 'week', 'today', 'catch', 'wall'} and len(week) == 7 and len(wall) <= CARD_WALL
+                    good = good and type(week) is type(wall) is list and all(type(count) is int and 0 <= count <= top for count, top in counts)
+                    good = good and all(one.keys() == {'fish', 'x', 'y'} and re.fullmatch(SPECIES, one['fish']) for one in wall)
+                    good = good and all(type(one[side]) in (int, float) and WALL_FROM <= one[side] <= WALL_TO for one in wall for side in 'xy')
+                    if good and latest is not None:
+                        good = latest.keys() == {'fish', 'tier', 'day'} and re.fullmatch(SPECIES, latest['fish']) and latest['tier'] in ('rare', 'legendary')
+                        good = good and re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}', latest['day']) and date.fromisoformat(latest['day'])
+                elif path == '/api/gift-done':
+                    good = body.keys() == {'id'} and type(body['id']) is int and 0 < body['id'] < 2**53
+                else:
+                    good = body.keys() == ({'to'} if path == '/api/nibble' else {'to', 'place'}) and type(body['to']) is int and 0 < body['to'] < 2**53
+                    if good and path == '/api/gift':
+                        place = body['place']
+                        good = place.keys() == {'book', 'chapter', 'first', 'last'} and place['book'] in BOOK_BY_CODE and all(type(place[part]) is int for part in ('chapter', 'first', 'last'))
+                        good = good and 0 < place['chapter'] <= CHAPTERS and 0 < place['first'] <= place['last'] <= VERSES
+            except (ValueError, RecursionError, KeyError, TypeError, AttributeError):  # not JSON, or not in the shape read here
+                good = False
+            if not good:
+                raise ApiError(400, code, 'That is not something this app would send.')
+
+            at, today = now.isoformat(timespec='seconds'), now.date().isoformat()
+            db.execute('BEGIN IMMEDIATE')  # what is counted here stays so until it is stored
+            if path in ('/api/nibble', '/api/gift'):
+                if body['to'] == me[0]:
+                    raise ApiError(400, 'bad_friend', 'That is you.')
+                if not db.execute('SELECT 1 FROM person WHERE id = ?', (body['to'],)).fetchone():
+                    raise ApiError(404, 'bad_friend', 'There is nobody like that.')
+            if path == '/api/card':
+                db.execute('INSERT OR REPLACE INTO card VALUES (?, ?, ?)', (me[0], json.dumps(body), at))
+            if path == '/api/nibble':
+                if not db.execute('INSERT OR IGNORE INTO nibble VALUES (?, ?, ?)', (me[0], body['to'], today)).rowcount:
+                    raise ApiError(409, 'already', 'Once a day. Try again tomorrow.')
+                db.execute('DELETE FROM nibble WHERE day <= ?', ((now - timedelta(days=NIBBLE_DAYS)).date().isoformat(),))
+            if path == '/api/gift':
+                if db.execute('SELECT COUNT(*) FROM gift WHERE sender = ? AND at >= ?', (me[0], today)).fetchone()[0] >= GIFTS_DAILY:
+                    raise ApiError(429, 'busy', f'{GIFTS_DAILY} verses a day is the most. Try again tomorrow.')
+                if db.execute('SELECT COUNT(*) FROM gift WHERE receiver = ? AND NOT done', (body['to'],)).fetchone()[0] >= GIFTS_WAITING:
+                    raise ApiError(429, 'full', 'Too many verses wait there already.')
+                db.execute('DELETE FROM gift WHERE done AND at < ?', (today,))  # those of today still count
+                db.execute('INSERT INTO gift (sender, receiver, place, at) VALUES (?, ?, ?, ?)', (me[0], body['to'], json.dumps(place), at))
+            if path == '/api/gift-done' and not db.execute('UPDATE gift SET done = 1 WHERE id = ? AND receiver = ? AND NOT done', (body['id'], me[0])).rowcount:
+                raise ApiError(404, 'no_gift', 'No such verse waits for you.')
+            db.commit()
+            return {'ok': True}
+
         if self.command == 'POST':
             raise ApiError(404, 'not_found', 'Nothing can be sent to that address.')
 
@@ -550,6 +630,19 @@ class Handler(SimpleHTTPRequestHandler):
 
         if self.command == 'PUT':
             raise ApiError(404, 'not_found', 'Nothing can be stored at that address.')
+
+        # /api/friends : everyone else with their card, and what waits for whoever asks. Nobody at all while there are no accounts.
+        if path == '/api/friends':
+            if not me:
+                return {'me': None, 'friends': [], 'nibbles': [], 'gifts': []}
+            nibbled = {row[0] for row in db.execute('SELECT receiver FROM nibble WHERE sender = ? AND day = ?', (me[0], now.date().isoformat()))}
+            people = db.execute('SELECT id, name, owner, card, at FROM person LEFT JOIN card ON person = id WHERE id != ? ORDER BY id', (me[0],)).fetchall()
+            nibbles = db.execute('SELECT sender, name, day FROM nibble JOIN person ON id = sender WHERE receiver = ? AND day > ? ORDER BY day DESC, sender', (me[0], (now - timedelta(days=NIBBLE_DAYS)).date().isoformat())).fetchall()
+            gifts = db.execute('SELECT gift.id, sender, name, place, at FROM gift JOIN person ON person.id = sender WHERE receiver = ? AND NOT done ORDER BY gift.id', (me[0],)).fetchall()
+            return {'me': {'id': me[0], 'name': me[1], 'owner': bool(me[2])},
+                'friends': [{'id': number, 'name': name, 'owner': bool(owner), 'card': card and json.loads(card), 'at': at, 'nibbled': number in nibbled} for number, name, owner, card, at in people],
+                'nibbles': [{'from': number, 'name': name, 'day': day} for number, name, day in nibbles],
+                'gifts': [{'id': gift, 'from': number, 'name': name, 'place': json.loads(place), 'at': at} for gift, number, name, place, at in gifts]}
 
         # /api/bibles?find=NLT : the English Bibles this key can use, to look up the ids that go in server/.env
         if path == '/api/bibles':

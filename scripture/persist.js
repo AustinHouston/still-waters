@@ -73,6 +73,7 @@
     && maybe(state.sort, isId)
     && maybe(state.steps, (x) => isObject(x) && Object.keys(x).every(isId) && allOf(x, (r) => isObject(r) && DATE.test(r.day) && ['base', 'at', 'next'].every((k) => [0, 1, 2, 3].includes(r[k]))))
     && maybe(state.awards, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.wear, (x) => allOf(x, isId)) && maybe(state.room, (x) => allOf(x, isId)) && maybe(state.place, isId) && maybe(state.began, (x) => DATE.test(x)) && maybe(state.byHeart, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.awardCount, Number.isInteger) && maybe(state.theme, isId) && maybe(state.shade, isId) && maybe(state.sky, isId)
+    && maybe(state.dusted, (x) => allOf(x, (date) => DATE.test(date))) && maybe(state.games, (x) => allOf(x, (g) => allOf(g, (n) => Number.isInteger(n) && n >= 0)))
     && ['weeks', 'days'].every((part) => Object.keys(state[part]).every((date) => DATE.test(date)))
     && Object.values(state.weeks).every(areIds) && Object.values(state.days).every((d) => isObject(d) && areIds(d.got) && (d.goal === undefined || areIds(d.goal)))
     && Object.keys(state.fish || {}).every(isId) && Object.values(state.fish || {}).every(isId) && (state.wall || []).every((m) => isObject(m) && isId(m.id));
@@ -233,10 +234,23 @@
     if (typeof a === 'boolean' && base === undefined) return a || b === true; // a day that either has finished
     return a === undefined && base === undefined ? b : a;
   }
+  // Games played on two phones add up: what each has counted since they last agreed. Without knowing that, the larger count, so that none is
+  // counted twice. The best is the better of the two: the most right in "Which water?", the fewest slips in the others.
+  function joinGames(base, a, b) {
+    const out = {};
+    new Set(Object.keys(a).concat(Object.keys(b))).forEach((id) => {
+      const [was, x, y] = [(base || {})[id] || {}, a[id] || {}, b[id] || {}];
+      const count = (k) => Math.max(x[k] || 0, y[k] || 0, base ? (x[k] || 0) + (y[k] || 0) - (was[k] || 0) : 0);
+      const bests = [x.best, y.best].filter(Number.isInteger);
+      out[id] = Object.assign({ plays: count('plays'), wins: count('wins') }, bests.length ? { best: id === 'water' ? Math.max(...bests) : Math.min(...bests) } : {});
+    });
+    return out;
+  }
   function blend(base, ours, theirs) {
     const mine = { state: parse(ours.text), verses: Store.chosen(), savedAt: ours.at };
     const [a, b] = mine.savedAt >= theirs.savedAt ? [mine, theirs] : [theirs, mine];
     const state = Object.assign(join(base, a.state, b.state), { v: 1, session: null });
+    if (isObject(a.state.games) && isObject(b.state.games)) state.games = joinGames(base && (base.games || {}), a.state.games, b.state.games);
     const added = join(undefined, a.verses.added, b.verses.added);
     const both = { state: state, verses: { added: added, last: a.verses.last }, savedAt: Math.max(Date.now(), ours.at, theirs.savedAt) + 1 };
     return sound(both.state) && Store.canRestore(both.verses) ? both : a; // two lures of one colour, say: then the later copy, whole

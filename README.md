@@ -18,6 +18,8 @@ Every verse is a fish, one of 153 real freshwater species. Pick a few for the we
 - **77 achievements** win clothes for the fisherman, things for the cabin and six more places to fish, from a hidden waterfall to the Sea of Galilee.
 - **Lures** mark your themes, and each one can be practiced on its own.
 - **History** by week, month and year, with your streak.
+- **Three games:** Reel it in, Which water? and The one that got away.
+- **Friends:** see each other's streaks and catches, send a nibble or a verse, and visit a cabin. A plaque left alone gathers a cobweb until you dust it off.
 - Made for a phone. Add it to the home screen and it opens offline too.
 
 ## Run it
@@ -43,7 +45,7 @@ For the real thing, put your own keys in `server/.env`: the ESV comes from [Cros
 
 Copy the folder over and run `sh pi/setup.sh` on the Pi. It starts the server at every boot and uses [Tailscale](https://tailscale.com) to let your own devices reach it over https, and nobody else.
 
-To share it with friends, make your own account first, then run `sh pi/public.sh`. It opens the app to the internet through Tailscale Funnel. Only people with the link you make for friends in Settings can join.
+To share it with friends, make your own account first, then run `sh pi/public.sh`. It opens the app to the internet through Tailscale Funnel. Only people with the link at the top of the Friends tab can join.
 
 ## What is where
 

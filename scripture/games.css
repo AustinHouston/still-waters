@@ -1,0 +1,109 @@
+/* games.css — the Games screen and its three games. Tokens, frames, buttons, .page, .phead, .vn and .v come from app.css. */
+.gm-list { display: grid; gap: calc(var(--row) + var(--u)); margin-top: var(--block); }
+.gm-list li { background: var(--panel); }
+.gm-list button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--pad); width: 100%; min-height: 96px; padding: var(--row) var(--pad); text-align: left; }
+.gm-list button:active { background: var(--fill); }
+.gm-list b { display: block; font-size: var(--t-head); line-height: var(--l-tight); }
+.gm-list small { display: block; margin-top: 4px; font-size: var(--t-small); color: var(--mist); }
+.gm-list .gm-best { color: var(--accent); font-weight: var(--w-name); }
+.gm-none { margin: var(--block) 0 24px; line-height: var(--l-text); }
+
+/* ---------- a game: the card above, and the water under it down to the tabs ---------- */
+.gm-play { display: flex; flex-direction: column; min-height: 100%; padding-bottom: 0; }
+.gm-play > * { flex: none; }
+.gm-play .title { font-size: min(var(--t-title), 6.4vw); line-height: var(--l-tight); }
+.gm-left { display: flex; gap: 4px; }
+.gm-left .gone { opacity: 0.25; }
+.gm-round { font-size: var(--t-small); color: var(--mist); font-variant-numeric: tabular-nums; }
+.gm-water { flex: 1 0 auto; display: flex; flex-direction: column; margin: var(--block) calc(-1 * var(--edge)) 0; padding: 0 var(--edge) 24px; background: linear-gradient(var(--w4) 0 36px, var(--w5) 36px 102px, var(--ground) 102px); border-top: var(--u) solid var(--line); }
+
+.gm-card { position: relative; margin-top: 8px; padding: 4px var(--pad) var(--row); background: var(--paper); color: var(--ink); --b: var(--shade); }
+.gm-card :focus-visible { outline-color: var(--ink); outline-offset: 0; }
+.gm-ref { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; font-size: var(--t-head); line-height: var(--l-tight); text-align: left; }
+.gm-chev { flex: none; width: 10px; height: 10px; margin: -5px 4px 0 auto; border: solid currentColor; border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.gm-ref[aria-expanded='true'] .gm-chev { margin-top: 5px; transform: rotate(225deg); }
+.gm-ask { font-size: var(--t-body); font-weight: var(--w-strong); }
+/* Said for as long as a false word can be seen, however far down a passage goes. */
+.gm-card:has(.gm-tap) .gm-ask { position: sticky; top: var(--top); z-index: 1; padding: 4px 0; background: var(--paper); }
+.gm-ask:focus, .gm-said:focus { outline: none; } /* it is only where reading goes on */
+.gm-words { position: relative; font-family: var(--font-verse); font-size: var(--v-text); line-height: var(--l-verse); text-wrap: pretty; }
+.gm-words.long { font-size: var(--v-long); }
+.gm-words.far:has(.gm-built) { max-height: 8em; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--shade) transparent; }
+.gm-words del { text-decoration-thickness: 2px; }
+.gm-words ins { padding: 0 4px; text-decoration: none; background: var(--good); color: var(--mark-ink); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.gm-hint { position: absolute; inset: 0 0 auto; font-family: var(--font-ui); font-size: var(--t-body); }
+.gm-built [data-num], .gm-built [data-phrase] { visibility: hidden; }
+.gm-built .in { visibility: visible; animation: appear 320ms ease-out; }
+
+/* The fish on its line: --near is how far in it is, 0 to 1. */
+.gm-line { --near: 0; position: relative; height: 60px; margin: 0 calc(-1 * var(--edge)); overflow: hidden; }
+.gm-float { position: absolute; right: var(--edge); top: 8px; }
+.gm-line { --off: calc((1 - var(--near)) * (100% - 2 * var(--edge) - 92px)); } /* the fish sprites look to the right, so the float is there */
+.gm-fish { position: absolute; top: 12px; right: calc(var(--edge) + 24px + var(--off)); transition: right 500ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+.gm-line b { position: absolute; right: calc(var(--edge) + 14px); top: 20px; height: 2px; width: calc(14px + var(--off)); background: var(--mist); transition: width 500ms cubic-bezier(0.22, 0.8, 0.24, 1); }
+
+/* The phrases, each on a float. Every one has a place of its own, so that none moves when another is taken. */
+/* On a tall phone they spread over the water there is. */
+.gm-chips { flex: 1 1 auto; max-height: calc(var(--rows) * 126px); align-content: space-between; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; padding-top: 12px; }
+.gm-chips > div { min-height: 64px; display: grid; }
+.gm-chips > div:nth-child(4n + 1) { animation: gm-drift 5s ease-in-out infinite alternate; }
+.gm-chips > div:nth-child(4n + 2) { animation: gm-drift 6s ease-in-out -2s infinite alternate-reverse; }
+.gm-chips > div:nth-child(4n + 3) { animation: gm-drift 7s ease-in-out -3s infinite alternate-reverse; }
+.gm-chips > div:nth-child(4n) { animation: gm-drift 5.5s ease-in-out -1s infinite alternate; }
+.gm-chips > .taken { visibility: hidden; }
+.gm-chips button { position: relative; width: 100%; min-height: 56px; padding: 12px 8px 8px; background: var(--paper); color: var(--ink); font-family: var(--font-verse); font-size: var(--v-long); line-height: var(--l-tight); text-wrap: balance; overflow-wrap: anywhere; box-shadow: inset 0 calc(-1 * var(--u)) 0 var(--shade); }
+.gm-chips i { position: absolute; left: calc(50% - 8px); top: -8px; }
+.gm-chips .fresh { animation: gm-up 320ms ease-out; }
+.shake { animation: shake 200ms ease-out; }
+@keyframes gm-drift { from { transform: translate(-3px, -3px); } to { transform: translate(3px, 4px); } }
+@keyframes gm-up { from { transform: translateY(14px); opacity: 0; } }
+
+/* A verse whose words can each be tapped: the lines stand a finger apart. */
+.gm-tap { line-height: 44px; cursor: pointer; }
+.gm-tap button { min-width: 0; height: 44px; font: inherit; line-height: inherit; vertical-align: top; }
+.gm-tap .tried { opacity: 0.55; text-decoration: underline dotted; text-underline-offset: 4px; }
+
+/* ---------- which water? ---------- */
+.gm-leap { flex: none; display: grid; justify-items: center; height: 76px; margin-top: 4px; padding: 0; border: 0; background: linear-gradient(transparent 0 52px, var(--w4) 52px); }
+.gm-leap > *, .gm-catch > * { grid-area: 1 / 1; align-self: end; }
+.gm-jump { animation: gm-jump 620ms cubic-bezier(0.3, 0.7, 0.4, 1) backwards; }
+.gm-leap .gm-jump { padding-bottom: 20px; }
+.gm-leap .gm-splash { padding-bottom: 12px; }
+.gm-leap.off .gm-jump { visibility: hidden; }
+@keyframes gm-jump { from { transform: translateY(36px) rotate(-14deg); opacity: 0; } 60% { transform: translateY(-10px) rotate(6deg); opacity: 1; } }
+.gm-asks { margin-top: 0; padding-top: var(--row); }
+.gm-asks .gm-words { margin-top: 4px; }
+.gm-show { font-size: var(--t-title); font-weight: var(--w-name); line-height: var(--l-ui); }
+.gm-options { display: grid; gap: 8px; margin-top: var(--block); }
+.gm-options button { display: flex; align-items: center; width: 100%; min-height: 48px; padding: 8px var(--pad); background: var(--panel); box-shadow: inset 0 0 0 2px var(--line); font-weight: var(--w-name); line-height: var(--l-tight); text-align: left; }
+.gm-options.words button { min-height: 60px; font-family: var(--font-verse); font-size: var(--v-long); font-weight: var(--w-text); line-height: var(--l-ui); }
+.gm-options .right { background: var(--good); color: var(--mark-ink); box-shadow: none; }
+.gm-options .wrong { color: var(--mist); text-decoration: line-through; }
+.gm-next { visibility: hidden; margin-top: auto; padding: var(--block) 0 24px; }
+.gm-next.on { visibility: visible; }
+
+/* ---------- the end, and choosing a verse ---------- */
+.gm-end + .gm-card { margin-bottom: 24px; }
+.gm-end { display: grid; align-content: center; justify-items: center; gap: var(--row); padding-top: var(--block); text-align: center; }
+.gm-catch { display: grid; justify-items: center; }
+.gm-catch .gm-jump { padding-bottom: 12px; }
+.gm-said b { display: block; font-size: var(--t-title); line-height: var(--l-tight); }
+.gm-said small { display: block; margin-top: 4px; font-size: var(--t-body); color: var(--mist); }
+.gm-end.won .gm-said b { color: var(--accent); }
+.gm-after { display: flex; gap: var(--block); width: 100%; margin-top: 8px; }
+.gm-after .act { flex: 1; min-height: 56px; padding-inline: 8px; }
+.gm-after .main { background: var(--accent); color: var(--mark-ink); --b: var(--accent-edge); --lip: var(--accent-lip); }
+.gm-haul { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--block) 8px; }
+.gm-haul li { width: 96px; display: grid; align-content: start; justify-items: center; gap: 4px; font-size: var(--t-small); line-height: var(--l-tight); }
+.gm-haul li > span:first-child { display: grid; place-items: center; height: 48px; }
+.gm-choose h2 { padding: var(--block) 0 8px; font-size: var(--t-body); font-weight: var(--w-strong); }
+.gm-choose ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gm-choose button { width: 100%; height: 100%; min-height: 48px; padding: 4px 12px; background: var(--panel); box-shadow: inset 0 0 0 2px var(--line); font-size: var(--t-small); font-weight: var(--w-name); line-height: var(--l-tight); text-align: left; }
+.gm-choose [aria-pressed='true'] { box-shadow: inset 0 0 0 var(--u) var(--accent); }
+@media (max-height: 700px) {
+  .gm-chips { gap: 14px 12px; padding-top: 4px; }
+  .gm-chips > div { min-height: 58px; }
+  .gm-water { margin-top: var(--row); padding-bottom: 12px; }
+  .gm-leap { margin-top: 0; }
+  .gm-next { padding: var(--row) 0 12px; }
+}

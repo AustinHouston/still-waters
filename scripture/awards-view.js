@@ -71,7 +71,7 @@
     root.className = 'page aw';
     shown = { host: host, ctx: ctx, root: root };
     const won = A.list.filter((a) => (ctx.state.awards || {})[a.id]).length;
-    root.innerHTML = '<div class="aw-head"><h1>Awards</h1><p><b>' + won + '</b> of ' + A.list.length + '</p></div>'
+    root.innerHTML = (ctx.rooms ? '<h1 class="spoken">Awards</h1>' + ctx.rooms() : '<div class="aw-head"><h1>Awards</h1><p><b>' + won + '</b> of ' + A.list.length + '</p></div>') // in the app the switch between the wall and this says it all
       + '<div class="aw-top"><div class="seg views" role="group" aria-label="Show">' + TABS.map((t) => '<button data-aw="tab:' + t[0] + '" aria-pressed="' + (tab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>'
       + (tab === 'awards' ? '' : stageHTML(ctx)) + '</div>'
       + (tab === 'awards' ? listHTML(ctx) : closetHTML(ctx));

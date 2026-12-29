@@ -5,6 +5,7 @@
 .aw-head h1 { font-size: var(--t-title); font-weight: var(--w-strong); line-height: var(--l-tight); }
 .aw-head p { color: var(--mist); font-size: var(--t-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .aw-head b { font-size: var(--t-head); font-weight: var(--w-strong); color: var(--text); }
+.aw > .rooms { margin: 8px 0 0; }
 .aw-top { position: sticky; top: 0; z-index: 2; margin: 0 calc(-1 * var(--edge)); padding: calc(var(--top) + 10px) var(--edge) 12px; background: var(--ground); }
 
 .aw-group { margin-top: var(--part); }

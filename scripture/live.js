@@ -13,7 +13,7 @@
   }
 
   usage();
-  window.addEventListener('hashchange', () => { if (['#settings', '#usage'].includes(location.hash)) usage(); });
+  window.addEventListener('hashchange', () => { if (['#settings', '#usage', '#friends'].includes(location.hash)) usage(); });
 
   // The two typefaces are the app's own files (fonts/, named in app.css) and do not hold up the first drawing, so they may land after
   // the app has measured its text. It measures again on a resize.

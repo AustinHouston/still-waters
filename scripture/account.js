@@ -1,4 +1,4 @@
-// account.js — who is using the app, when server/app.py serves it: window.Account. Settings draws its part (html, press), and the sheet to sign in is here.
+// account.js — who is using the app, when server/app.py serves it: window.Account. Settings draws its part (html, press), Friends the link for friends (linkHTML, press), and the sheet to sign in is here.
 //
 // The server keeps one record per person. Signing in brings that person's record to this phone; signing out saves it there first and then takes it off the phone.
 // Friends all get the same link, ending in #join=<code>, which works until the owner makes another. A link for someone's new password ends in
@@ -10,6 +10,7 @@
   const TIMEOUT_MS = 15000;
   const INVITE = 'stillwaters.invite.v1'; // the friends link's code, kept until it is used: a friend who closes the sheet, or comes while the server is away, need not look for the message again
   const SPENT = 'stillwaters.welcome.v1';
+  const FRIENDS = 'stillwaters.friends.v1'; // what friends.js keeps: other people's names, which leave this phone with whoever signs out
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   let known = null;        // the server's answer: { person: { id, name, owner, record } or null, accounts, people, link }. null until there is one
@@ -17,7 +18,8 @@
   let renewing = false;    // whether that code is for a new password
   let link = null;         // a link just made for someone's new password: { url, name }
   let sure = '';           // what was pressed once and is asked about: 'relink', or the number of the person to remove
-  let said = '';
+  let said = '';           // how the last press went, under the part of Settings
+  let linkSaid = '';       // and under the friends link
   let busy = false;
 
   async function ask(path, body) {
@@ -61,10 +63,16 @@
           + (sure === String(p.id) ? asks('Remove ' + esc(p.name) + '? They are signed out.', 'remove', p.id, 'Remove')
             : '<div class="ac-two"><button class="undo" data-set="newpass" data-v="' + p.id + '" aria-label="New password for ' + esc(p.name) + '">New password</button><button class="undo" data-set="sure" data-v="' + p.id + '" aria-label="Remove ' + esc(p.name) + '">Remove</button></div>') + '</li>').join('') + '</ul>' : '')
         + (link ? '<div class="ac-link"><p class="st-quiet">A link for ' + esc(link.name) + ' to choose a new password. It works once, for 7 days.</p><p class="ac-url">' + esc(link.url) + '</p><button class="act frame lip ac-wide" data-set="share" data-v="password">' + (navigator.share ? 'Share' : 'Copy') + '</button></div>' : '')
-        + (known.link ? '<div class="ac-link"><p class="st-quiet">Send this link to any friend. It keeps working.</p><p class="ac-url">' + esc(joinUrl()) + '</p><button class="act frame lip ac-wide" data-set="share" data-v="join">' + (navigator.share ? 'Share' : 'Copy') + '</button>'
-          + (sure === 'relink' ? asks('Make a new link? The old one stops working. Friends who joined stay.', 'invite', '', 'New link') : '<button class="undo ac-relink" data-set="sure" data-v="relink">Make a new link</button>') + '</div>'
-          : '<button class="act frame lip ac-wide" data-set="invite"' + (busy ? ' disabled' : '') + '>Make a link for friends</button>') : '')
+        + '<a class="st-line" href="#friends"><span>Friends link</span>' + sprite('btn_next', 1) + '</a>' : '')
       + '<p class="ac-said" role="status">' + esc(said) + '</p>';
+  }
+  // The friends link, for the top of the Friends screen. Nothing for anyone but the owner.
+  function linkHTML() {
+    if (!known || !known.person || !known.person.owner) return '';
+    return (known.link ? '<p class="st-quiet">Send this link to any friend. It keeps working.</p><p class="ac-url">' + esc(joinUrl()) + '</p><button class="act frame lip ac-wide" data-set="share" data-v="join">' + (navigator.share ? 'Share' : 'Copy') + '</button>'
+        + (sure === 'relink' ? asks('Make a new link? The old one stops working. Friends who joined stay.', 'invite', '', 'New link') : '<button class="undo ac-relink" data-set="sure" data-v="relink">Make a new link</button>')
+      : '<button class="act frame lip ac-wide" data-set="invite"' + (busy ? ' disabled' : '') + '>Make a link for friends</button>')
+      + '<p class="ac-said" role="status">' + esc(linkSaid) + '</p>';
   }
   const joinUrl = () => location.origin + location.pathname + '#join=' + known.link;
   const asks = (words, what, v, yes) => '<div class="ac-sure"><p>' + words + '</p><div class="ac-two"><button class="undo" data-set="unsure">Keep</button><button class="undo" data-set="' + what + '" data-v="' + v + '">' + yes + '</button></div></div>';
@@ -74,7 +82,7 @@
     if (what === 'signin') open(el);
     else if (what === 'signout') signOut();
     else if (what === 'invite' || what === 'newpass') invite(what === 'newpass' ? Number(el.dataset.v) : null);
-    else if (what === 'share') share(el.dataset.v === 'join' ? joinUrl() : link.url);
+    else if (what === 'share') share(el.dataset.v === 'join');
     else if (what === 'sure' || what === 'unsure') { sure = what === 'sure' ? el.dataset.v : ''; changed(); }
     else if (what === 'remove') remove(Number(el.dataset.v));
     else return false;
@@ -88,8 +96,8 @@
       const answer = await ask('invite', { person: person });
       if (person === null) known.link = answer.code;
       else link = { url: location.origin + location.pathname + '#newpass=' + answer.code, name: known.people.find((p) => p.id === person).name };
-      said = '';
-    } catch (error) { said = error.message; }
+      said = linkSaid = '';
+    } catch (error) { if (person === null) linkSaid = error.message; else said = error.message; }
     busy = false;
     sure = '';
     changed();
@@ -106,11 +114,14 @@
     sure = '';
     changed();
   }
-  async function share(url) {
+  async function share(friends) { // the friends link, or the one for a new password
+    const url = friends ? joinUrl() : link.url;
+    let how = '';
     try {
       if (navigator.share) await navigator.share({ title: 'Still Waters', url: url });
-      else { await navigator.clipboard.writeText(url); said = 'Copied'; }
-    } catch (error) { if (error.name !== 'AbortError') said = 'Hold the link to copy it.'; }
+      else { await navigator.clipboard.writeText(url); how = 'Copied'; }
+    } catch (error) { if (error.name !== 'AbortError') how = 'Hold the link to copy it.'; }
+    if (friends) linkSaid = how; else said = how;
     changed();
   }
 
@@ -119,7 +130,11 @@
     busy = true;
     said = 'Saving';
     changed();
-    if (await window.Persist.leave(() => ask('sign-out', {}))) { startOver(); return; }
+    if (await window.Persist.leave(() => ask('sign-out', {}))) {
+      try { localStorage.removeItem(FRIENDS); } catch (error) { /* storage blocked: nothing was kept */ }
+      startOver();
+      return;
+    }
     busy = false;
     said = 'Still signed in: the server did not answer, and your last changes are only on this phone.';
     changed();
@@ -211,5 +226,5 @@
   window.addEventListener('hashchange', arrive, true);
   window.addEventListener('online', learn);
 
-  window.Account = { html: html, press: press, isFriend: () => !!known && !!known.person && !known.person.owner };
+  window.Account = { html: html, linkHTML: linkHTML, press: press, isFriend: () => !!known && !!known.person && !known.person.owner };
 })();

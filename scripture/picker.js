@@ -216,7 +216,7 @@
       const lack = t.version === reading ? '' : (t.missing ? 'Not in ' : 'No ') + reading.toUpperCase() + (t.missing ? '' : ' yet') + '. This is ' + t.version.toUpperCase() + '.';
       const source = t.real ? t.version.toUpperCase() : 'sample';
       words = ref + ', ' + source + ' text ready. ' + lack;
-      const verses = t.parts.map((p) => (t.parts.length > 1 ? '<sup>' + p.n + '</sup>' : '') + esc(p.text)).join(' ');
+      const verses = t.parts.map((p) => '<span class="v">' + (t.parts.length > 1 ? '<sup>' + p.n + '</sup>' : '') + esc(p.text) + '</span>').join(' ');
       card = '<span class="tag">' + source + '</span>'
         + (lack ? '<p class="pk-lack">' + lack + '</p>' : '') + '<p class="pk-text">' + verses + '</p>';
     }

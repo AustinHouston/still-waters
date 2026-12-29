@@ -5,7 +5,7 @@
 // SettingsView.send()              tries the messages that are still waiting; it also happens by itself, see the end of this file
 //
 // ctx, from app.js: { state, save(), say(text), rerender(), sprite(name, scale), progress() }. progress() is the inside of the "Your progress"
-// panel. The controls that the app has always had (data-act: std, rday, export, import, own, ownno, ownyes) are answered by app.js, as before.
+// panel. The controls that the app has always had (data-act: std, rday, lines, export, import, own, ownno, ownyes) are answered by app.js, as before.
 // What is new here (data-set) is answered in this file: theme, light or dark, sky, messages and the inbox.
 //
 // Kept in localStorage, beside the record and never in it:
@@ -34,7 +34,7 @@
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const SHADES = [['light', 'Light'], ['dark', 'Dark'], ['', 'System']]; // the last keeps nothing, and is what there is before anything is chosen
   const SKIES = [['', 'Clock'], ['dawn', 'Dawn', -44], ['day', 'Midday', -4], ['golden', 'Golden', -40], ['dusk', 'Dusk', -46], ['night', 'Night', -4]]; // and how far down each painting its sun, moon or glow is
-  const TABS = { today: 'Today', history: 'History', add: 'Add', trophies: 'Trophies', awards: 'Awards' };
+  const TABS = { today: 'Today', history: 'History', games: 'Games', friends: 'Friends', trophies: 'Trophies', add: 'Add', awards: 'Awards' };
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const num = (n) => Number(n).toLocaleString('en-US');
@@ -328,7 +328,8 @@
   const choice = (title, act, all, on) => '<h2>' + title + '</h2><div class="daybs" role="group" aria-label="' + title + '">'
     + all.map((v, i) => '<button class="dayb" data-act="' + act + '" data-i="' + v[0] + '" aria-pressed="' + (v[0] === on) + '"' + (v[2] ? ' aria-label="' + v[2] + '"' : '') + '>' + v[1] + '</button>').join('') + '</div>';
   function versesHTML() {
-    return choice('Standard version', 'std', VERSIONS.map((v) => [v, v.toUpperCase()]), ctx.state.translation) + choice('Review day', 'rday', DAYS.map((d, i) => [i, d[0], 'Review on ' + d]), ctx.state.reviewDay);
+    return choice('Standard version', 'std', VERSIONS.map((v) => [v, v.toUpperCase()]), ctx.state.translation) + choice('Review day', 'rday', DAYS.map((d, i) => [i, d[0], 'Review on ' + d]), ctx.state.reviewDay)
+      + choice('Each verse on a new line', 'lines', [[0, 'Off'], [1, 'On']], ctx.state.lines ? 1 : 0);
   }
 
   let gone = null;         // the waiting message just removed, while it can be put back

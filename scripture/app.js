@@ -2,7 +2,8 @@
 // Every verse is a fish under the dock; getting it right lands it.
 // The fish are real freshwater species, drawn in fish-1.js to fish-6.js (window.FISH).
 // A caught fish keeps growing as its verse is practiced, and the best can be hung in the cabin.
-// The screens: Today (the dock), History (weeks, months, year), Trophies (the cabin) and Add (next week, this week and his lures), with Awards beside them and Settings off Today.
+// The five tabs: History (weeks, months, year), Games (games.js), Today (the dock), Friends (friends.js) and Trophies (the cabin), which shares its tab with Awards.
+// Off them: Add (next week, this week and his lures), from Today and History, and Settings, from Today and Add.
 //
 // All state is one plain JSON object (see seed()). It is saved through store.load/store.save, which hand it to persist.js.
 (function () {
@@ -44,7 +45,8 @@
   const SWIPE_SPEED = 0.35;        // pixels a millisecond: a flick moves on from anywhere
   const DECK_GAP = 28;
   const ANSWER_GAP_MS = 350;       // a second tap this soon was meant for the card that just left
-  const ROUTES = ['history', 'add', 'today', 'trophies', 'awards', 'settings', 'usage'];
+  const ROUTES = ['history', 'games', 'today', 'friends', 'trophies', 'awards', 'add', 'settings', 'usage'];
+  const TABS = { history: 'History', games: 'Games', today: 'Today', friends: 'Friends', trophies: 'Trophies' }; // the bar at the bottom, and where Add can be left for
   const MOVED = { week: ['history', 'weeks'], year: ['history', 'year'], wall: ['trophies'] }; // where the old addresses live now
   const VIEWS = [['weeks', 'Weeks'], ['months', 'Months'], ['year', 'Year']];                 // the three ways to look at History
   const WEEKS_PAGE = 8;    // weeks of History drawn at a time
@@ -86,6 +88,13 @@
   const PLATE_GAP = 6;     // from the fish down to its plate
   const WALL_MIN = 504;    // the least height of the cabin's wall, as in app.css; a shorter window scrolls it
   const WALL_FULL = 'The wall is full. Take one down first.';
+  const DUSTY_DAYS = [30, 60]; // days without practice after which a plaque has a cobweb, and a bigger one
+  const DUST_GAPS = 3;     // words to fill in to dust it off
+  const DUST_WORD = 4;     // letters a word needs to be worth asking for, while there are such words
+  const DUSTED_MS = 1100;  // the whole verse is shown again this long before the wall comes back
+  const GUEST_SCALES = [4, 3, 2]; // how large a friend's fish are drawn: his card does not say how big they have grown
+  const GUEST_ASIDE = 90;  // CSS px a friend's plaque may step aside before all of them are drawn smaller instead
+  const SWITCH_ROOM = 56;  // the switch over the wall, with a little air under it: nothing hangs there
   const HIT = 44;          // the smallest box a finger can be asked to hit
   const DRAG_START = 6;    // a press that moves further than this is a drag, not a tap
   const HOLD_MS = 350;     // how long a verse's row is held before it lifts; a finger that moves sooner is scrolling
@@ -148,9 +157,12 @@
 
   let state;
   const trays = new Set();  // the trays of the tackle box opened all the way
-  let sheetView = null;   // null, { kind: 'add' }, { kind: 'fish', id, note, back }, { kind: 'species' }, { kind: 'hang' } or a lure's, see `openLure`
+  let sheetView = null;   // null, { kind: 'add' }, { kind: 'fish', id, note, back }, { kind: 'species' }, { kind: 'hang' }, { kind: 'dust', ... }, see `openDust`, or a lure's, see `openLure`
   let sheetDrawn = null;  // the one that is on the page now
   let route = 'today';
+  let addFrom = 'today';  // the tab that Add was opened from, which its arrow goes back to
+  let usageFrom = 'settings'; // and the same for the API calls screen, which Settings and Friends both lead to
+  let justDusted = null;  // the verse whose plaque was just dusted off, so its cobweb can fly
   practice.setAttribute('role', 'dialog');
   practice.setAttribute('aria-modal', 'true');
   const spoken = document.createElement('p'); // says which card came up, for a screen reader
@@ -253,7 +265,8 @@
     const s = { v: 1, sample: true, translation: 'esv', versions: {}, mode: 'flip', reviewDay: 6, weeks: {}, days: {}, steps: {}, fish: {}, wall: [], session: null, ...sampleLures() };
     s.weeks[iso(w0)] = ['ps119-105', 'ps119-11', 'jos1-9'];
     s.weeks[iso(addDays(w0, -7))] = ['pr3-5', 'pr3-6', 'php4-13'];
-    s.weeks[iso(addDays(w0, -14))] = ['jn3-16', 'ro8-28', 'isa40-31'];
+    s.weeks[iso(addDays(w0, -14))] = ['jn3-16', 'ro8-28'];
+    s.weeks[iso(addDays(w0, -63))] = ['isa40-31']; // long ago, and not looked at since: its plaque has gathered dust
     let r = 20261223; // fixed, so the sample history looks the same on every first open
     const rand = () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r / 0x7fffffff; };
     for (let n = 1; n <= SEED_DAYS; n++) {
@@ -272,9 +285,10 @@
     // Each is topped up to a number of practiced days, on days that already count in the year, so the calendar agrees.
     const core = { 'jn3-16': 31, 'ro8-28': 22, 'isa40-31': 20, 'pr3-5': 10, 'php4-13': 5 }; // sizes 5, 4, 3, 2, 1
     const keys = Object.keys(s.days).sort();
+    const left = iso(addDays(t, -DUSTY_DAYS[0] - 8)); // the last day the dusty one was practiced, or a little before
     Object.keys(core).forEach((id, n) => {
-      const open = keys.filter((k) => !s.days[k].got.includes(id));
-      const need = core[id] - (keys.length - open.length);
+      const open = keys.filter((k) => !s.days[k].got.includes(id) && (id !== 'isa40-31' || k <= left));
+      const need = core[id] - keys.filter((k) => s.days[k].got.includes(id)).length;
       const since = Object.keys(s.weeks).find((k) => s.weeks[k].includes(id));
       const after = open.filter((k) => k >= since);
       const pool = after.length >= need ? after : open; // after its own week if there are days enough, else all through the history
@@ -446,16 +460,24 @@
   }
   // Days practiced, counted for every verse at once and kept until something changes (save, or a landing just before it).
   let counts = null;
+  let lastOn = {};    // counted along with them: the last day each verse was practiced
   let keptOrder = []; // counted along with them: every verse that has the days to be kept, in the order they got there
   function daysOf(id) {
     if (!counts) {
       counts = {};
       keptOrder = [];
-      Object.keys(state.days).sort().forEach((k) => new Set(state.days[k].got).forEach((g) => { counts[g] = (counts[g] || 0) + 1; if (counts[g] === PIP_DAYS[PIP_DAYS.length - 1]) keptOrder.push(g); }));
+      lastOn = {};
+      Object.keys(state.days).sort().forEach((k) => new Set(state.days[k].got).forEach((g) => { counts[g] = (counts[g] || 0) + 1; lastOn[g] = k; if (counts[g] === PIP_DAYS[PIP_DAYS.length - 1]) keptOrder.push(g); }));
     }
     return counts[id] || 0;
   }
   function keptInOrder() { daysOf(''); return keptOrder.filter(known); }
+  // How dusty the plaque of a verse is: 0, then 1 and 2 as the days go by since it was last practiced, or dusted off (state.dusted: verse id -> day).
+  function dust(id) {
+    const last = daysOf(id) ? [lastOn[id], (state.dusted || {})[id] || ''].sort().pop() : '';
+    const gone = last ? Math.round((today() - parse(last)) / 86400000) : 0;
+    return DUSTY_DAYS.filter((n) => gone >= n).length;
+  }
   function pips(id) { const days = daysOf(id); return PIP_DAYS.filter((need) => days >= need).length; }
   function isKeeper(id) { return pips(id) === PIP_DAYS.length; }
   function keepWords(id) { const all = PIP_DAYS[PIP_DAYS.length - 1]; return Math.min(all, daysOf(id)) + ' of ' + all + ' days'; }
@@ -610,6 +632,7 @@
   function phaseAt(h) { return h >= 5 && h < 8 ? 'dawn' : h >= 8 && h < 16 ? 'day' : h >= 16 && h < 18 ? 'golden' : h >= 18 && h < 20 ? 'dusk' : 'night'; }
   // Point the page at the current phase. Returns true when it changed.
   function applyPhase() {
+    root.toggleAttribute('data-lines', !!(state && state.lines)); // each verse of a passage on a line of its own: app.css does the rest
     const p = preview || phaseAt(hourNow());
     const theme = (state && state.theme) || 'lake';
     const shade = window.Themes ? window.Themes.shade(state && state.shade) : 'dark'; // his choice, or as the phone is
@@ -1568,9 +1591,12 @@
     view.innerHTML = '<div class="lake"><header class="dayhead"><h1 class="date">' + dateLabel(t) + '</h1>' + (state.sample ? sampleTag() : '') + '<a class="icon" href="#settings" aria-label="Settings">' + sp('btn_gear', 2) + '</a></header>' + sceneHTML({ lit: lit, fish: ids.filter((id) => !gotToday(id)) })
       + '<div class="deep">' + stripHTML() + (newHere() && !Object.keys(state.days).length && own.length > 1 ? '<p class="starter">' + own.length + ' verses to start with</p>' : '') + '<ul class="verses' + (count > 3 ? ' tight' : '') + (count > 4 ? ' many' : '') + '" data-week="' + iso(weekStart(t)) + '">' + rows + '</ul></div></div>';
     cta.innerHTML = ids.length
-      ? '<button class="go frame lip' + (lit ? ' quiet' : '') + '" data-act="go">' + sp(sprite('btn_rod', 'btn_play'), 2) + 'Go fishing</button>'
-      : rows ? '' : '<button class="go frame lip" data-act="add" data-week="' + iso(weekStart(t)) + '">' + shade('btn_plus', 2, 'mark') + 'Add a verse</button>'; // nothing to fish for yet
+      ? '<button class="go frame lip' + (lit ? ' quiet' : '') + '" data-act="go">' + sp(sprite('btn_rod', 'btn_play'), 2) + 'Go fishing</button>' + addLink('beside go')
+      : rows ? addLink('go') : '<button class="go frame lip" data-act="add" data-week="' + iso(weekStart(t)) + '">' + shade('btn_plus', 2, 'mark') + 'Add a verse</button>'; // nothing to fish for yet
   }
+
+  // The way to Add, on Today and History.
+  function addLink(cls) { return '<a class="' + cls + ' frame lip" href="#add" data-f="add">' + shade('btn_plus', 2, 'mark') + '<span>Add a verse</span></a>'; }
 
   // The rows come first: when they need more room than the screen has left, the scene gives up some sky.
   function fitScene(scroller) {
@@ -1686,7 +1712,7 @@
     const weeks = [next, now].concat(Object.keys(state.weeks).filter((k) => k > next && rowsOf(k).length).sort());
     const planned = weeks.some((k) => rowsOf(k).length);
     const to = [next, now].find((k) => rowsOf(k).length < MAX_PER_WEEK);
-    view.innerHTML = '<div class="page"><header class="phead"><h1 class="title">Add</h1>'
+    view.innerHTML = '<div class="page"><header class="phead"><a class="icon" href="#' + addFrom + '" aria-label="Back to ' + TABS[addFrom] + '">' + sp('btn_back', 2) + '</a><h1 class="title">Add</h1>'
       + '<a class="icon" href="#settings" aria-label="Settings">' + sp('btn_gear', 2) + '</a></header>'
       + '<button class="go frame lip addone" data-act="addfirst"' + (to ? ' aria-label="Add a verse, ' + weekName(to).toLowerCase() + '">' + shade('btn_plus', 2, 'mark') + 'Add a verse' : ' disabled>Both weeks are full') + '</button>'
       + weeks.map((k, i) => '<section><h2 class="title next">' + weekName(k) + (i < 2 ? ' <small>' + rangeLabel(parse(k)) + '</small>' : '') + '</h2>' + weekRows(k, planned) + '</section>').join('')
@@ -1771,7 +1797,8 @@
     Object.keys(state.weeks).filter((k) => k >= now).forEach((k) => { weeks[k] = state.weeks[k]; });
     const kept = new Set(Object.values(weeks).flat());
     Object.keys(state.fish).forEach((id) => { if (!kept.has(id)) delete state.fish[id]; });
-    Object.assign(state, { weeks: weeks, days: {}, wall: [], fades: {}, steps: {}, awards: {}, wear: {}, room: {}, byHeart: {}, sample: false, session: null, started: now, began: iso(today()) });
+    Object.assign(state, { weeks: weeks, days: {}, wall: [], fades: {}, steps: {}, awards: {}, wear: {}, room: {}, byHeart: {}, dusted: {}, sample: false, session: null, started: now, began: iso(today()) });
+    delete state.games; // what was played on the made-up record goes with it
     Object.keys(state.tied).forEach((id) => { if (!kept.has(id)) delete state.tied[id]; }); // the sample's own choices, for verses he has not picked // the prizes were won by the sample
     delete state.place;
     window.AwardsView.dress(state);
@@ -1796,7 +1823,7 @@
   function renderUsage() {
     cta.innerHTML = '';
     const data = window.USAGE || { providers: [] };
-    view.innerHTML = '<div class="page"><header class="phead"><a class="icon" href="#settings" aria-label="Back to Settings">' + sp('btn_back', 2) + '</a>'
+    view.innerHTML = '<div class="page"><header class="phead"><a class="icon" href="#' + usageFrom + '" aria-label="Back to ' + (TABS[usageFrom] || 'Settings') + '">' + sp('btn_back', 2) + '</a>'
       + '<h1 class="title">API calls</h1>' + (window.USAGE_LIVE ? '' : '<span class="tag">sample</span>') + '</header>' + data.providers.map(providerHTML).join('') + '</div>';
   }
 
@@ -1829,6 +1856,7 @@
       const t = textOf(id);
       const keeper = isKeeper(id);
       const seen = found(id);
+      const dusty = route === 'trophies' && onWall(id) && dust(id) > 0;
       sheet.innerHTML = dialog + esc(v.ref) + '"><div class="shead">' + transHTML(id) + '<span class="grow"></span>'
         + shut + '</div>' + body + '<div class="vfish" role="img" aria-label="' + esc(saidFish(id)) + (keeper ? ', kept' : seen ? ', not kept yet' : '') + '">' + withLures(id, fishImg(id, 5, seen)) + '</div>'
         + '<div class="vmeta">' + (keeper ? sizesHTML(id) : pipsHTML(id)) + '<p>' + nextHTML(id) + '</p></div>' + tagsHTML(id)
@@ -1837,8 +1865,11 @@
         + (t.pending ? waitHTML(id) : '<p class="text' + sizeCls(t.text) + '">' + plainHTML(id, t) + '</p>') + '</article></div>'
         + '<div class="sfoot">' + (sheetView.full ? '<p class="watered">' + WALL_FULL + '</p>' : '') + '<div class="sacts">' + placeHTML(id) + waterHTML(id)
         + (!keeper ? '' : '<button class="act frame lip" data-act="mount">' + (onWall(id) ? 'Take down' : 'Hang in cabin') + '</button>')
-        + (keeper && route === 'trophies' && onWall(id) ? '<button class="act frame lip" data-act="move">Move</button>' : '') + '</div>'
-        + (t.pending ? '' : '<button class="go frame lip" data-act="practice" aria-label="Practice ' + esc(v.ref) + '">' + sp(sprite('btn_rod', 'btn_play'), 2) + 'Practice</button>') + '</div></div>';
+        + (keeper && route === 'trophies' && onWall(id) ? '<button class="act frame lip" data-act="move">Move</button>' : '')
+        + (dusty && !t.pending ? '<button class="act frame lip" data-act="practice" aria-label="Practice ' + esc(v.ref) + '">Practice</button>' : '') + '</div>'
+        + (t.pending ? '' : dusty ? '<button class="go frame lip" data-act="dust">' + shade('web_small', 2, 'mark') + 'Dust it off</button>' : '<button class="go frame lip" data-act="practice" aria-label="Practice ' + esc(v.ref) + '">' + sp(sprite('btn_rod', 'btn_play'), 2) + 'Practice</button>') + '</div></div>';
+    } else if (sheetView.kind === 'dust') {
+      sheet.innerHTML = dialog + 'Dust off ' + esc(refOf(sheetView.id)) + '"><div class="shead"><h2 class="stitle">Dust it off</h2>' + shut + '</div>' + body + dustHTML() + '</div></div>';
     } else if (sheetView.kind === 'hang') {
       const free = sorted(caughtIds().filter((id) => !onWall(id)));
       const cells = free.map((id) => '<li><button class="catch keeper" data-act="hang" data-id="' + id + '" aria-label="Hang ' + esc(refOf(id)) + ', ' + esc(saidFish(id)) + ', size ' + sizeOf(id) + ' of ' + GROW_DAYS.length + '">'
@@ -1858,10 +1889,12 @@
         + shut + '</div>' + body + '<ul class="verses">' + rows + '</ul></div></div>';
     }
     hydrate(sheet);
+    if (sheetView.kind === 'dust') paintDust();
     const box = sheet.querySelector('.sbody');
     box.scrollTop = at;
     if (along) sheet.querySelector('.tags').scrollLeft = along;
     markCut(box);
+    if (sheetView.kind === 'dust') { const w = box.querySelector('.w.next'); if (w) w.scrollIntoView({ block: 'nearest' }); }
     const el = focus && (sheet.querySelector(focus) || sheet.querySelector('[data-act="shut"]'));
     if (el) el.focus({ preventScroll: true });
   }
@@ -2017,7 +2050,7 @@
       + '<li><button data-act="species"><b>' + Object.keys(foundSpecies()).length + '<small> of ' + NET_FULL + '</small></b><span>fish found</span>' + sp('btn_next', 1) + '</button></li></ul>';
     const pick = '<div class="hbar"><div class="seg views" role="group" aria-label="Show history by">'
       + VIEWS.map((v) => '<button data-act="hist" data-i="' + v[0] + '" aria-pressed="' + (histView === v[0]) + '">' + v[1] + '</button>').join('') + '</div></div>';
-    view.innerHTML = '<div class="page"><h1 class="spoken">History</h1>' + tally + pick + keyHTML() + { weeks: weeksHTML, months: monthsHTML, year: yearHTML }[histView]() + '</div>';
+    view.innerHTML = '<div class="page"><h1 class="spoken">History</h1>' + tally + addLink('act sure addlink') + pick + keyHTML() + { weeks: weeksHTML, months: monthsHTML, year: yearHTML }[histView]() + '</div>';
     cta.innerHTML = '';
   }
   // On the made-up history, for as long as it is there; it leads to the setting that clears it.
@@ -2242,14 +2275,22 @@
   // state.wall is the ordered list of hung fish, last on top: { id, x, y }, with x and y the fish's centre as fractions
   // of that free part, so an arrangement survives a different screen. On the wall one sprite pixel is (size + 1) CSS pixels.
   function cabin() { return !!(window.CabinView && !window.CabinView.failed()); } // its measures are known before its pictures are in
+  // The switch over the wall and over Awards: one tab, two rooms. Each side says in a word or two how things stand there.
+  function roomsHTML() {
+    const dusty = hungFish().filter((m) => dust(m.id)).length;
+    const won = window.Awards.list.filter((a) => (state.awards || {})[a.id]).length;
+    return '<div class="rooms" role="group" aria-label="Trophies">' + [['trophies', 'Wall', dusty ? dusty + ' dusty' : ''], ['awards', 'Awards', won + ' of ' + window.Awards.list.length]].map((r) => '<a href="#' + r[0] + '" data-f="' + r[0] + '"' + (route === r[0] ? ' aria-current="page"' : '') + '>' + r[1] + (r[2] ? ' <small>' + r[2] + '</small>' : '') + '</a>').join('') + '</div>';
+  }
   // Paint the room into its canvas; CabinView sizes it. Returns where plaques may hang, in CSS px: { x, y, w, h, back, wide, deep, from, home }. w and h are the
   // part over the hearth, which a fish's place is a share of; the wall goes on to wide, and past from it goes down to deep; to the left it goes on to -back. The rest scrolls into view, home being the hearth.
-  function drawRoom(c, now) {
+  // guest: it is a friend's cabin, of which only the fish are known, so it is furnished as it is before anything is won.
+  function drawRoom(c, now, guest) {
     const sky = SKY[phase].bands;
-    window.CabinView.furnish(state.room);
+    window.CabinView.furnish(guest ? {} : state.room);
     const at = window.CabinView.draw(c, { now: now, reduced: reduced, sky: [sky[0], sky[sky.length - 1]] });
     if (!at) return null;
-    const low = Math.max(0, (parseFloat(getComputedStyle(practice).paddingTop) || 0) - at.hang.y); // nothing hangs behind the phone's status bar
+    const bar = parseFloat(getComputedStyle(practice).paddingTop) || 0;
+    const low = Math.max(0, (guest ? bar - c.getBoundingClientRect().top : bar + SWITCH_ROOM) - at.hang.y); // nothing hangs behind the phone's status bar, nor behind the switch
     return Object.assign(at.hang, { home: at.home, y: at.hang.y + low, h: at.hang.h - low, deep: at.hang.deep - low });
   }
   function wallBox() {
@@ -2288,14 +2329,14 @@
   // The box of one trophy in CSS px. The button is the hit area: the fish, its shadow and its plate, and never less than 44 x 44.
   // fx, fy and px are where the fish and the plate sit inside it.
   // H is the height of the wall it hangs on, which no plaque may outgrow.
-  function mountGeom(id, H) {
-    const name = fishOf(id);
+  function mountGeom(id, H) { return geomOf(fishOf(id), Math.min(sizeOf(id) + 1, caps.all || 9, caps[id] || 9), refOf(id), H); }
+  function geomOf(name, most, text, H) { // text: what its plate says
     const fb = fishBox(name);
-    let k = Math.min(sizeOf(id) + 1, caps.all || 9, caps[id] || 9);
+    let k = most;
     while (H && k > 2 && (fb.h + 15) * k + PLATE_H + WALL_PX > H) k--;
     const fw = fb.w * k;
     const fh = fb.h * k;
-    const pw = plateWidth(refOf(id));
+    const pw = plateWidth(text);
     if (cabin()) { // the plaque is what hangs: the fish sits on it, and the plate is pinned over its foot
       const b = boardFor(name, Math.ceil((pw + 2 * WALL_PX) / k) + 4);
       const plate = (b.h - 1) * k - window.CabinView.plateOver;
@@ -2414,22 +2455,36 @@
   function trophyHTML(m, box) {
     const g = mountGeom(m.id, box.h);
     const at = shifted[m.id] || mountPlace(m, g, box);
-    const spot = 'left:' + g.fx + 'px;top:' + g.fy + 'px';
+    const web = !sheetView && m.id === justDusted ? 3 : dust(m.id);
     return '<button class="trophy' + (m.id === justHung ? ' drop' : '') + (m.id === moving ? ' picked' : '') + '" data-act="trophy" data-id="' + m.id + '"'
       + ' style="left:' + at.left + 'px;top:' + at.top + 'px;width:' + g.bw + 'px;height:' + g.bh + 'px;--step:' + g.k + 'px"'
-      + ' aria-label="' + esc(refOf(m.id)) + ', ' + esc(saidFish(m.id)) + ', size ' + sizeOf(m.id) + ' of ' + GROW_DAYS.length + '. Press to open it, or drag it or use the arrow keys to move it.">'
-      + (g.board ? '<img class="px board" src="' + g.board.url + '" width="' + g.board.w * g.k + '" height="' + g.board.h * g.k + '" style="left:' + g.bx + 'px;top:' + g.by + 'px" draggable="false" alt="">' : '')
-      + crop(g.name, g.k, true, spot) + crop(g.name, g.k, false, spot)
+      + ' aria-label="' + esc(refOf(m.id)) + ', ' + esc(saidFish(m.id)) + ', size ' + sizeOf(m.id) + ' of ' + GROW_DAYS.length + (web && web < 3 ? ', dusty' : '') + '. Press to open it, or drag it or use the arrow keys to move it.">'
+      + mountedHTML(g)
       + (g.board ? '<span class="onboard' + (g.k > 2 ? ' twice' : '') + '" style="left:' + (g.bx + 5 * g.k) + 'px;top:' + (g.by + (tierOfFish(g.name.slice(5)) === 'legend' ? 2 * g.k : 0) - (g.k > 2 ? 8 : 5)) + 'px">' + lureMarks(m.id) + '</span>' : '') // hooked over the board's upper edge: the plate has its foot
-      + '<span class="plate frame" style="left:' + g.px + 'px;top:' + g.py + 'px;width:' + g.pw + 'px">' + esc(refOf(m.id)) + '</span></button>';
+      + webHTML(g, web) + plateHTML(g, refOf(m.id)) + '</button>';
+  }
+  function mountedHTML(g) { // the board and the fish on it, with its shadow
+    const spot = 'left:' + g.fx + 'px;top:' + g.fy + 'px';
+    return (g.board ? '<img class="px board" src="' + g.board.url + '" width="' + g.board.w * g.k + '" height="' + g.board.h * g.k + '" style="left:' + g.bx + 'px;top:' + g.by + 'px" draggable="false" alt="">' : '')
+      + crop(g.name, g.k, true, spot) + crop(g.name, g.k, false, spot);
+  }
+  function plateHTML(g, text) { return '<span class="plate frame" style="left:' + g.px + 'px;top:' + g.py + 'px;width:' + g.pw + 'px">' + esc(text) + '</span>'; }
+  // A cobweb across the upper right corner of the board (the lures hang over the left one), in the board's own pixels. how: 1 or 2 as dust() says,
+  // or 3 for one that is just being blown off, with a puff of dust.
+  function webHTML(g, how) {
+    if (!how) return '';
+    const name = how === 1 ? 'web_small' : how === 2 ? 'web_big' : justDustedWeb;
+    const right = g.board ? g.bx + (g.board.w - 1) * g.k : g.fx + g.fw;
+    const top = g.board ? g.by + (tierOfFish(g.name.slice(5)) === 'legend' ? 2 * g.k : 0) : g.fy;
+    return '<span class="web' + (how === 3 ? ' blown' : '') + '" style="left:' + (right - PX.size(name).w * g.k) + 'px;top:' + top + 'px">' + sp(name, g.k) + (how === 3 ? '<i></i><i></i><i></i><i></i><i></i><i></i>' : '') + '</span>';
   }
   function renderTrophies() {
     cta.innerHTML = '';
     const lit = met(today());
     if (window.CabinView) window.CabinView.want();
     const inside = cabin();
-    const top = '<h1 class="spoken">Trophies</h1>';
-    const along = view.querySelector('.along');
+    const top = '<h1 class="spoken">Trophies</h1>' + roomsHTML();
+    const along = view.querySelector('.wall:not(.visit) .along');
     const across = along ? along.scrollLeft : null; // he comes in by the hearth, and stays where he went
     view.innerHTML = inside
       ? '<div class="wall cabin" role="group" aria-label="Trophies">' + top + '<div class="along"><canvas class="room" role="img" aria-label="Inside the cabin, with a fire burning"></canvas><div class="hang"></div></div></div>'
@@ -2470,24 +2525,29 @@
       strip.scrollLeft = across === null ? area.home : across;
       const fresh = justHung && strip.querySelector('.trophy.drop');
       if (fresh) reveal(strip, fresh);
-      wall.insertAdjacentHTML('beforeend', [[-1, 'btn_back', 'left'], [1, 'btn_next', 'right']].map((b) => '<button class="pan ' + b[2] + ' frame lip" data-act="pan" data-by="' + b[0] + '" aria-label="More of the cabin, to the ' + b[2] + '">' + sp(b[1], 2) + '</button>').join(''));
-      const ends = () => { // an arrow stands wherever there is more to see
-        const more = strip.scrollWidth - strip.clientWidth;
-        wall.querySelector('.pan.left').hidden = strip.scrollLeft < 8;
-        wall.querySelector('.pan.right').hidden = strip.scrollLeft > more - 8;
-      };
-      strip.addEventListener('scroll', ends, { passive: true });
-      ends();
+      panners(wall, strip);
     }
     justHung = null;
+    if (!sheetView) justDusted = null;
+  }
+  // The arrows at the foot of a cabin that is wider than the screen.
+  function panners(wall, strip) {
+    wall.insertAdjacentHTML('beforeend', [[-1, 'btn_back', 'left'], [1, 'btn_next', 'right']].map((b) => '<button class="pan ' + b[2] + ' frame lip" data-by="' + b[0] + '" aria-label="More of the cabin, to the ' + b[2] + '">' + sp(b[1], 2) + '</button>').join(''));
+    wall.querySelectorAll('.pan').forEach((b) => b.addEventListener('click', () => pan(strip, Number(b.dataset.by))));
+    const ends = () => { // an arrow stands wherever there is more to see
+      const more = strip.scrollWidth - strip.clientWidth;
+      wall.querySelector('.pan.left').hidden = strip.scrollLeft < 8;
+      wall.querySelector('.pan.right').hidden = strip.scrollLeft > more - 8;
+    };
+    strip.addEventListener('scroll', ends, { passive: true });
+    ends();
   }
   function reveal(strip, el) { // bring a trophy into view, with a little wall beside it
     const left = strip.querySelector('.hang').offsetLeft + el.offsetLeft;
     if (left < strip.scrollLeft + 12) strip.scrollLeft = left - 24;
     else if (left + el.offsetWidth > strip.scrollLeft + strip.clientWidth - 12) strip.scrollLeft = left + el.offsetWidth - strip.clientWidth + 24;
   }
-  function pan(by) {
-    const strip = view.querySelector('.along');
+  function pan(strip, by) {
     strip.scrollBy({ left: by * strip.clientWidth * 0.8, behavior: reduced ? 'auto' : 'smooth' });
   }
   // Keep trophies off each other when something other than the owner's hand has changed the wall: a fish that grew, or a wall of another
@@ -2544,7 +2604,7 @@
     const first = !state.plaques;
     const at = state.wallAt;
     const short = view.clientHeight + cta.offsetHeight < WALL_MIN; // the wall is scrolling in a short window: nothing chosen there is kept
-    const home = !short && (!at || (Math.abs(at.w - W) < 2 && Math.abs(at.h - H) < 2));
+    const home = !short && (!at || (Math.abs(at.w - W) < 2 && Math.abs(at.h - H) < 16)); // the switch took a few pixels of the wall's height: that is not another phone
     const over = (a, b, gap) => a.x + a.w + gap > b.x && b.x + b.w + gap > a.x && a.y + a.h + gap > b.y && b.y + b.h + gap > a.y;
     const put = (list, start, near) => list.reduce((done, t) => { // each keeps its place if it can, else the nearest free one
       const clear = (x, y) => done.concat(ledge(box)).every((r) => !over({ x: x, y: y, w: t.w, h: t.h }, r, WALL_PX));
@@ -2667,6 +2727,212 @@
     justHung = id;
     return true;
   }
+
+  // ---------- dusting off a plaque ----------
+  // One short fill-in on a verse that has hung unpracticed for a month: a few of its words are gone, and each is picked out of four, as in
+  // Fade. It is beside the day's session: nothing is landed and state.days is not touched, only state.dusted.
+  let justDustedWeb = 'web_small'; // the web that flies off
+  function openDust(id) {
+    const words = allWords(id);
+    const order = fadeOrder(id + iso(today()), words.length).filter((i) => window.Exercises.plain(words[i])); // other words each time
+    const worth = order.filter((i) => window.Exercises.plain(words[i]).length >= DUST_WORD);
+    const gaps = (worth.length >= DUST_GAPS ? worth : order).slice(0, DUST_GAPS).sort((a, b) => a - b);
+    openSheet({ kind: 'dust', id: id, version: versionOf(id), gaps: gaps, wrong: [], done: false });
+  }
+  function dustHTML() {
+    const v = sheetView;
+    const words = allWords(v.id);
+    const at = v.gaps[0];
+    return '<article class="vcard frame dustcard"><h3 class="ref">' + refHTML(refOf(v.id)) + '</h3><p class="text' + sizeCls(textOf(v.id).text) + '">' + verseHTML(v.id, textOf(v.id)) + '</p></article>'
+      + '<div class="dustfoot">' + (v.done ? '<p class="dusted" role="status">' + sp('spark', 2) + 'Clean again</p>'
+        : '<div class="bank" role="group" aria-label="Pick the missing word">' + window.Exercises.choices(words, at).map((i) => '<button data-pick="' + i + '"' + (v.wrong.includes(i) ? ' class="wrong" aria-disabled="true"' : '') + '>' + esc(words[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')) + '</button>').join('') + '</div>') + '</div>';
+  }
+  function paintDust() { // the gaps still open, the next one marked
+    sheet.querySelectorAll('.dustcard .w').forEach((w) => {
+      const gone = sheetView.gaps.includes(Number(w.dataset.w));
+      w.classList.toggle('gone', gone);
+      w.classList.toggle('next', gone && Number(w.dataset.w) === sheetView.gaps[0]);
+      if (gone) { w.setAttribute('role', 'img'); w.setAttribute('aria-label', 'blank'); }
+    });
+  }
+  function wipe(i, button) {
+    const v = sheetView;
+    if (v.done || button.classList.contains('wrong')) return;
+    const words = allWords(v.id);
+    const at = v.gaps[0];
+    if (window.Exercises.plain(words[i]) !== window.Exercises.plain(words[at])) {
+      v.wrong.push(i);
+      button.classList.add('wrong');
+      button.setAttribute('aria-disabled', 'true');
+      spoken.textContent = 'Not that one';
+      return;
+    }
+    v.gaps.shift();
+    v.wrong = [];
+    if (!v.gaps.length) {
+      v.done = true;
+      justDusted = v.id;
+      justDustedWeb = dust(v.id) > 1 ? 'web_big' : 'web_small';
+      if (!state.dusted) state.dusted = {};
+      state.dusted[v.id] = iso(today());
+      save();
+      setTimeout(() => { if (sheetView === v) shutSheet(v.id); }, DUSTED_MS); // unless he has closed it himself
+    }
+    renderSheet();
+    const next = sheet.querySelector('.dustfoot [data-pick]') || sheet.querySelector('[data-act="shut"]');
+    next.focus({ preventScroll: true });
+  }
+
+  // ---------- a friend's cabin ----------
+  // Someone else's wall drawn into host, to look at: wall is their card's list of { fish, x, y }, x and y as in state.wall. Nothing here reads or
+  // writes the record. The plates carry the fish's name, since a card holds no reference. Answers a function that stops it and takes it away.
+  function visit(host, wall) {
+    const fish = (Array.isArray(wall) ? wall : []).filter((m) => m && SPECIES[m.fish] && Number.isFinite(m.x) && Number.isFinite(m.y));
+    const el = document.createElement('div');
+    let timer = 0;
+    let there = false; // whether it has been on the page yet
+    let drawn = false;
+    if (window.CabinView) window.CabinView.want();
+    const layOutGuest = (box) => {
+      let done = [];
+      GUEST_SCALES.some((k) => {
+        let far = 0;
+        done = [];
+        fish.forEach((m) => {
+          const g = geomOf('fish_' + m.fish, k, SPECIES[m.fish].name, box.h);
+          const at = mountPlace(m, g, box);
+          const free = window.CabinView ? window.CabinView.rest({ w: g.bw, h: g.bh }, { x: at.left, y: at.top }, done.map((d) => ({ x: d.x, y: d.y, w: d.g.bw, h: d.g.bh })).concat(ledge(box)), whole(box)) : { x: at.left, y: at.top };
+          if (!free) { far = Infinity; return; } // no room at this size
+          far = Math.max(far, Math.hypot(free.x - at.left, free.y - at.top));
+          done.push({ m: m, g: g, x: free.x, y: free.y });
+        });
+        return far <= GUEST_ASIDE;
+      });
+      return done;
+    };
+    const build = () => {
+      const inside = cabin();
+      const was = el.querySelector('.along');
+      const across = drawn && was ? was.scrollLeft : null;
+      el.className = 'wall visit' + (inside ? ' cabin' : '');
+      el.style.backgroundImage = inside ? '' : 'linear-gradient(' + SKY[phase].wall + ', ' + SKY[phase].wall + '), url(' + PX.url('wall_plank') + ')';
+      el.innerHTML = inside ? '<div class="along"><canvas class="guestroom" aria-hidden="true"></canvas><div class="mounts"></div></div>' : '<div class="wallbox mounts"></div>';
+      const box = el.querySelector('.mounts');
+      const at = inside ? drawRoom(el.querySelector('canvas'), Date.now(), true) : { w: box.clientWidth, h: box.clientHeight };
+      drawn = !!(at && at.w && at.h);
+      if (!drawn) return;
+      if (inside) [['left', at.x], ['top', at.y], ['width', whole(at).w], ['height', whole(at).h]].forEach((side) => { box.style[side[0]] = side[1] + 'px'; });
+      box.innerHTML = layOutGuest(at).map((d) => '<div class="mount" role="img" aria-label="' + esc(SPECIES[d.m.fish].name) + (TIER_WORD[tierOfFish(d.m.fish)] ? ', ' + TIER_WORD[tierOfFish(d.m.fish)].toLowerCase() : '') + '" style="left:' + d.x + 'px;top:' + d.y + 'px;width:' + d.g.bw + 'px;height:' + d.g.bh + 'px;--step:' + d.g.k + 'px">' + mountedHTML(d.g) + plateHTML(d.g, SPECIES[d.m.fish].name) + '</div>').join('');
+      if (!fish.length) el.insertAdjacentHTML('beforeend', '<p class="barewall">No trophies yet</p>');
+      hydrate(el);
+      if (!inside) return;
+      const strip = el.querySelector('.along');
+      strip.scrollLeft = across === null ? at.home : across;
+      panners(el, strip);
+      hydrate(el);
+    };
+    const stop = () => {
+      clearInterval(timer);
+      window.removeEventListener('stillwaters:cabin', build);
+      window.removeEventListener('resize', build);
+      el.remove();
+    };
+    host.replaceChildren(el);
+    window.addEventListener('stillwaters:cabin', build); // its pictures have come, or never will
+    window.addEventListener('resize', build);
+    timer = setInterval(() => {
+      if (!el.isConnected) { if (there) stop(); return; }
+      there = true;
+      if (document.hidden) return;
+      if (!drawn) { build(); return; }
+      const c = el.querySelector('canvas');
+      if (c) drawRoom(c, Date.now(), true);
+    }, TICK_MS);
+    build();
+    return stop;
+  }
+
+  // ---------- games and friends: what games.js and friends.js are given ----------
+  // Their pictures are ready to show as they come, since these screens draw parts of themselves without a render of the whole.
+  function drawnHTML(html) {
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    hydrate(box);
+    return box.innerHTML;
+  }
+  const extra = () => ({ state: state, save: save, say: (text) => { spoken.textContent = text; }, rerender: render, sprite: (name, scale) => (window.SPRITES.sprites[name] ? drawnHTML(sp(name, scale)) : '') });
+  // His verses for a game: those with their text in the standard version, this week's first.
+  function gameVerses() {
+    const week = weekIds(today());
+    return week.concat(myVerses().filter((id) => !week.includes(id))).map((id) => ({ id: id, t: textOf(id, state.translation) })).filter((v) => !v.t.pending && !v.t.other)
+      .map((v) => ({ id: v.id, ref: refOf(v.id), text: v.t.text, parts: v.t.parts || [{ n: null, text: v.t.text }], kept: isKeeper(v.id), thisWeek: week.includes(v.id), tier: cardTier(state.fish[v.id]) }));
+  }
+  const cardTier = (fish) => ({ rare: 'rare', legend: 'legendary' }[tierOfFish(fish)] || 'common'); // as a card and these two screens name it
+  // What friends see of him: numbers, days and fish. No reference and no words.
+  function card() {
+    const t = today();
+    const have = foundSpecies();
+    const special = Object.keys(have).filter((f) => tierOfFish(f) !== 'common').sort((a, b) => (have[a].since < have[b].since ? 1 : -1))[0];
+    const share = (n) => Math.round(n * 10000) / 10000;
+    return {
+      streak: streak(), best: bestStreak(), fish: Object.keys(have).length,
+      week: DAY_LETTERS.map((_, i) => (met(addDays(weekStart(t), i)) ? 1 : 0)), today: met(t) ? 1 : 0,
+      catch: special ? { fish: special, tier: cardTier(special), day: have[special].since } : null,
+      wall: hungFish().filter((m) => SPECIES[state.fish[m.id]]).slice(0, WALL_SHOWN).map((m) => ({ fish: state.fish[m.id], x: share(m.x), y: share(m.y) })),
+    };
+  }
+  const WALL_SHOWN = 60;
+  // Choose a verse for someone else. The picker keeps what it is given among his own verses, so one he does not have himself is taken out again.
+  function pick(onPick, label) {
+    if (!window.Picker) return;
+    window.Picker.open({
+      label: label || '',
+      taken: () => [],
+      onPick(verse) {
+        const place = { book: verse.book, chapter: verse.chapter, first: verse.first, last: verse.last, ref: verse.ref };
+        window.Picker.close();
+        if (window.VerseStore && !Object.values(state.weeks).some((ids) => ids.includes(verse.id)) && !daysOf(verse.id) && !onWall(verse.id)) window.VerseStore.remove(verse.id);
+        onPick(place);
+        return { ok: true };
+      },
+    });
+  }
+  // A verse someone sent goes into this week, or the next when this one is full.
+  function take(place) {
+    const book = place && window.BOOKS.find((b) => b.id === place.book);
+    const whole = (n) => Number.isInteger(n) && n > 0 && n < 1000;
+    if (!window.VerseStore || !book || !whole(place.chapter) || place.chapter > book.chapters || !whole(place.first) || !whole(place.last) || place.last < place.first) return { ok: false, message: 'That verse could not be read.' };
+    const at = { book: place.book, chapter: place.chapter, first: place.first, last: place.last };
+    const id = window.VerseStore.idFor(at);
+    const now = iso(weekStart(today()));
+    const has = [now, nextWeek()].find((k) => rowsOf(k).includes(id) && !isLeaving(k, id));
+    if (has) return { ok: true, message: 'Already in ' + weekName(has).toLowerCase() };
+    const to = [now, nextWeek()].find((k) => rowsOf(k).length < MAX_PER_WEEK);
+    if (!to) return { ok: false, message: 'Both weeks are full. Take a verse out first.' };
+    window.VerseStore.add(at);
+    if (!putInWeek(to, id)) return { ok: false, message: 'That could not be added.' };
+    return { ok: true, message: 'Added to ' + weekName(to).toLowerCase() };
+  }
+  const inGame = () => route === 'games' && !!window.GamesView && !!window.GamesView.playing && window.GamesView.playing();
+  const soon = (title) => { view.innerHTML = '<div class="page"><h1 class="title">' + title + '</h1><p>Not here yet</p></div>'; }; // its file did not come
+  function renderGames() {
+    cta.innerHTML = '';
+    if (!window.GamesView) { soon('Games'); return; }
+    window.GamesView.render(view, Object.assign(extra(), { today: () => iso(today()), verses: gameVerses, fish: (id, scale) => drawnHTML(fishImg(id, scale, found(id))) }));
+  }
+  function renderFriends() {
+    cta.innerHTML = '';
+    if (!window.FriendsView) { soon('Friends'); return; }
+    window.FriendsView.render(view, Object.assign(extra(), { card: card, gauge: (meter) => gaugeHTML('Bible text', meter), fishPic: (f, scale) => (SPECIES[f] ? drawnHTML(sp('fish_' + f, scale)) : ''), fishName: (f) => (SPECIES[f] ? SPECIES[f].name : ''), tierOfFish: cardTier, pick: pick, take: take, visit: visit }));
+  }
+  // A dot on the Friends tab while something waits there.
+  function showWaiting() {
+    const tab = nav.querySelector('[data-nav="friends"]');
+    const n = window.FriendsView && window.FriendsView.unseen ? window.FriendsView.unseen() : 0;
+    tab.classList.toggle('waiting', n > 0);
+    if (n > 0) tab.setAttribute('aria-label', 'Friends, ' + n + ' waiting'); else tab.removeAttribute('aria-label');
+  }
+  window.addEventListener('stillwaters:friends', showWaiting);
 
   // ---------- practice ----------
   // How a card stands. shown: words opened by a hint or an exercise; work: the exercise that is on; missed: words not heard, or wrong keys at the gap.
@@ -2925,7 +3191,7 @@
   function wordsOf(text) { return text.split(/\s+/).filter(Boolean); }
   // A passage is one card, with a small number before each verse; the numbers are never blanked.
   function versesIn(id, t) { return t.parts && t.parts.length > 1 ? t.parts : [{ n: null, text: t.text }]; }
-  function plainHTML(id, t) { return versesIn(id, t).map((p) => numHTML(p.n) + esc(p.text)).join(' '); }
+  function plainHTML(id, t) { return versesIn(id, t).map((p) => '<span class="v">' + numHTML(p.n) + esc(p.text) + '</span>').join(' '); }
   function numHTML(n) { return n === null ? '' : '<span class="vn">' + esc(n) + '</span>&nbsp;'; }
   function sizeCls(text) { return text.length > XLONG_TEXT ? ' xlong' : text.length > LONG_TEXT ? ' long' : ''; }
   // The verse as words that can be hidden and shown where they stand. Which ones are hidden is paintWords' business.
@@ -3546,7 +3812,6 @@
       if (Date.now() - dragEndedAt < 350) return; // that click was the end of a drag
       openSheet({ kind: 'fish', id: el.dataset.id, note: false });
     } else if (act === 'hang') openSheet({ kind: 'hang' });
-    else if (act === 'pan') pan(Number(el.dataset.by));
     else if (act === 'open' || (act === 'grip' && e.detail)) openSheet({ kind: 'fish', id: el.dataset.id, note: false }); // a tap on the grip is a tap on its row
     else if (act === 'grip') spoken.textContent = 'Up and down arrow keys move ' + refOf(el.dataset.id);
     else if (act === 'net') {
@@ -3607,6 +3872,7 @@
     else if (act === 'ownask') { location.hash = '#settings'; setTimeout(() => { confirming = true; drawProgress('[data-act="ownno"]'); view.querySelector('.prog').scrollIntoView({ block: 'center' }); }, 60); }
     else if (act === 'ownyes') { startOwn(); view.querySelector('.phead a').focus({ preventScroll: true }); }
     else if (act === 'std') { state.translation = el.dataset.i; save(); render(); } // a verse with a version of its own keeps it
+    else if (act === 'lines') { if (el.dataset.i === '1') state.lines = true; else delete state.lines; applyPhase(); save(); render(); }
     else if (act === 'rday') { state.reviewDay = Number(el.dataset.i); settleToday(); save(); render(); }
   });
   cta.addEventListener('click', (e) => {
@@ -3614,7 +3880,7 @@
     else if (e.target.closest('[data-act="add"]')) openAdd(iso(weekStart(today())), view); // the button is gone once there is a verse
   });
   sheet.addEventListener('click', (e) => {
-    const el = e.target.closest('[data-act], [data-tr]');
+    const el = e.target.closest('[data-act], [data-tr], [data-pick]');
     if (!el && e.target !== sheet) return; // a tap on the dark backdrop closes the sheet
     if (el && el.dataset.tr) { setVersion(sheetView.id, el.dataset.tr); save(); render(); return; } // the row under it shows its version too
     if (el && el.dataset.act === 'retry') { retry(el.dataset.id); return; }
@@ -3665,6 +3931,8 @@
       startSession([id]);
       return;
     }
+    if (el && el.dataset.act === 'dust') { openDust(sheetView.id); return; }
+    if (el && el.dataset.pick) { wipe(Number(el.dataset.pick), el); return; }
     if (el && el.dataset.act === 'move') { // back to the wall with this one in hand
       const id = sheetView.id;
       moving = id;
@@ -4052,9 +4320,10 @@
     view.classList.toggle('walled', route === 'trophies');
     view.classList.toggle('barred', route === 'history' || route === 'awards');
     nav.querySelectorAll('a').forEach((a) => {
-      if (a.dataset.nav === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); // settings are a room off the Add screen
+      if (a.dataset.nav === (route === 'awards' ? 'trophies' : route)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); // Awards shares a tab; Add, Settings and API calls have none
     });
-    ({ today: renderToday, history: renderHistory, trophies: renderTrophies, add: renderAdd, awards: renderAwards, settings: renderSettings, usage: renderUsage })[route]();
+    showWaiting();
+    ({ games: renderGames, friends: renderFriends, today: renderToday, history: renderHistory, trophies: renderTrophies, add: renderAdd, awards: renderAwards, settings: renderSettings, usage: renderUsage })[route]();
     hydrate(app);
     if (route === 'today') fitScene(view); else markCut(view);
     renderSheet();
@@ -4093,7 +4362,7 @@
     return top;
   }
   function awardCtx() {
-    return { state: state, save: save, say: (text) => { spoken.textContent = text; }, today: () => iso(today()), streak: streak, best: bestStreak, daysOf: daysOf, keeper: isKeeper, landed: found, tier: tierOf,
+    return { rooms: roomsHTML, state: state, save: save, say: (text) => { spoken.textContent = text; }, today: () => iso(today()), streak: streak, best: bestStreak, daysOf: daysOf, keeper: isKeeper, landed: found, tier: tierOf,
       verse: verseOf, text: (id) => { const t = textOf(id); return t.pending ? '' : t.text; }, chapterCount: chapterCount, rerender: render, sprite: sp };
   }
   function renderAwards() {
@@ -4103,6 +4372,7 @@
   // Never over a catch, an open sheet or a row in his hand: each of those ends in a render, which asks again.
   function award() {
     if (state.session || sheetView || carry || drag || moving || document.hidden) return;
+    if (inGame()) { awardTimer = setTimeout(award, AWARD_MS); return; } // a game ends without a render
     if ([...document.querySelectorAll('[role="dialog"], dialog')].some((el) => el.offsetParent || el.open)) { // the picker, a message or the sign-in: they close without a render
       awardTimer = setTimeout(award, AWARD_MS);
       return;
@@ -4125,7 +4395,6 @@
 
   function start(data) {
     fitText();
-    nav.querySelector('[data-nav="add"] img').dataset.sprite = sprite('nav_add', 'btn_plus');
     if (data && data.v === 1) { boot(data); return; }
     const got = store.load();
     if (got.status === 'bad') showBad(); else boot(got.state && got.state.v === 1 ? got.state : seed());
@@ -4179,6 +4448,8 @@
     if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => state);
     window.addEventListener('hashchange', () => {
       const from = route;
+      if (TABS[from]) addFrom = from;
+      if (location.hash === '#usage' && (from === 'friends' || from === 'settings')) usageFrom = from;
       spoken.textContent = ''; // what was said belongs to the screen before
       if (carry) putDown(false);
       sheetView = null;
@@ -4195,7 +4466,9 @@
       view.scrollTop = 0;
       render();
       // Into the usage screen and back out again, focus follows: to its back button, then to the gear that opened it.
-      const next = route === 'settings' || route === 'usage' ? view.querySelector('.phead a') : from === 'settings' ? view.querySelector('a[href="#settings"]') : null;
+      const both = ['trophies', 'awards'];
+      const next = route === 'settings' || route === 'usage' || (route === 'add' && from !== 'settings') ? view.querySelector('.phead a') : from === 'settings' ? view.querySelector('a[href="#settings"]')
+        : from === 'add' ? app.querySelector('a[href="#add"]') : both.includes(route) && both.includes(from) ? view.querySelector('.rooms [aria-current]') : null; // and the same for Add, and for the two rooms of the Trophies tab
       if (next) next.focus({ preventScroll: true });
     });
     window.addEventListener('stillwaters:live', () => { if (!drag) render(); }); // real text or real usage numbers arrived from the server (live.js, store.js)
@@ -4226,10 +4499,11 @@
       touchedAt = Date.now();
       if (window.history.state && window.history.state.layer) covered = true; else openLayer();
     }
+    if (window.FriendsView && window.FriendsView.init) window.FriendsView.init({ card: () => (state.sample ? { streak: 0, best: 0, fish: 0, week: DAY_LETTERS.map(() => 0), today: 0, catch: null, wall: [] } : card()) }); // the made-up days are not his, so friends are not sent them
     render();
     window.addEventListener('stillwaters:server', () => { drawProgress(); showSignin(); });
     // Nothing is loaded again under his hands: not in a run through the verses, not with anything open, not while a row or a fish is being carried.
-    if (window.Persist && window.Persist.whileBusy) window.Persist.whileBusy(() => !!(state.session || sheetView || carry || drag || moving || confirming) || [...document.querySelectorAll('[role="dialog"], dialog, #keys:focus, input:focus, textarea:focus')].some((el) => el.open || el.offsetParent));
+    if (window.Persist && window.Persist.whileBusy) window.Persist.whileBusy(() => !!(state.session || sheetView || carry || drag || moving || confirming || inGame()) || [...document.querySelectorAll('[role="dialog"], dialog, #keys:focus, input:focus, textarea:focus')].some((el) => el.open || el.offsetParent));
     window.addEventListener('stillwaters:replaced', () => location.reload());
     if (window.Persist && window.Persist.sync) window.Persist.sync().then((r) => { if (r && r.adopted) location.reload(); }).catch(() => {}); // the server had a newer copy
   }

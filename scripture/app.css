@@ -171,13 +171,15 @@ img.px[data-sprite^='fish_'], img.px[data-crop]:not(.flat) {
    full width, more than 10px high. --top keeps everything else clear of it. So this is, always in the colour of what lies under it. A gradient, or a bar that scrolls, does not count. */
 #lid { display: none; position: fixed; z-index: 30; top: 0; left: 0; right: 0; height: max(12px, env(safe-area-inset-top)); background-color: var(--lid, var(--ground)); pointer-events: none; }
 .athome #lid { display: block; } /* set by app.js when it was opened from the home screen */
-body:has(.wall.cabin):has(#practice[hidden]) #lid { --under: #191621; background-color: var(--under); } /* the roof */
+body:has(.wall.cabin:not(.visit)):has(#practice[hidden]) #lid { --under: #191621; background-color: var(--under); } /* the roof */
 body:has(#sheet:not([hidden])) #app + #lid, body:has(.st-over:not([hidden])) #app + #lid, body:has(.pk:not([hidden])) #app + #lid { background-color: color-mix(in srgb, var(--under, var(--ground)) 28%, #040816); } /* behind a sheet, as dark as the rest of the page there */
 body:has(.aw-won) #app + #lid { background-color: #1b1830; } /* the prize box */
 body:has(#signline:not([hidden])) #lid { background-color: var(--accent); }
 body:has(.unsaved) #lid { background-color: var(--warn); }
 .page { padding: var(--top) var(--edge) 24px; }
 #cta { padding: var(--row) var(--edge) 24px; } /* clear of the raised tab */
+#cta:has(.beside) { display: flex; gap: var(--row); }
+#cta .go:not(.beside) { flex: 1; min-width: 0; }
 #cta:empty { display: none; }
 #nav {
   display: grid;
@@ -203,6 +205,9 @@ body:has(.unsaved) #lid { background-color: var(--warn); }
   margin-left: -21px;
   background: var(--accent);
 }
+
+/* Something waits on this tab. */
+#nav a.waiting::after { content: ''; position: absolute; top: 5px; left: calc(50% + 13px); width: 10px; height: 10px; background: var(--accent); box-shadow: 0 0 0 2px var(--panel); }
 
 /* Today stands in the middle, above the bar: the one he opens the app for. */
 #nav a[data-nav='today'] { justify-self: center; width: 76px; min-height: 72px; margin-top: -14px; gap: 1px; background: var(--panel); box-shadow: inset 0 0 0 var(--u) var(--accent); color: var(--text); font-weight: var(--w-strong); }
@@ -232,8 +237,17 @@ body:has(.unsaved) #lid { background-color: var(--warn); }
 .tag[data-act='ownask'] { opacity: 1; background: var(--ground); }
 .dayhead .tag { margin: 0 12px 10px 0; }
 .wall > .tag { position: absolute; left: 18px; bottom: 18px; z-index: 1; }
-.wall.cabin > .tag { left: auto; right: 16px; bottom: auto; top: calc(var(--top) + 14px); color: #f4f4f4; background: rgba(19, 17, 27, 0.6); opacity: 0.8; } /* up in the dark of the roof, off the furniture */
+.wall.cabin > .tag { left: 80px; bottom: 32px; color: #f4f4f4; background: rgba(19, 17, 27, 0.8); opacity: 1; } /* beside the arrow, in line with it */
 button.tag::after { content: ''; position: absolute; inset: -14px; } /* a bigger place to tap */
+
+/* The Trophies tab holds two rooms, the wall and the awards: this goes from one to the other. */
+.rooms { display: flex; background: var(--panel); }
+.rooms a { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; font-size: var(--t-body); font-weight: var(--w-strong); color: var(--mist); white-space: nowrap; }
+.rooms small { font-size: var(--t-note); font-weight: var(--w-text); font-variant-numeric: tabular-nums; }
+.rooms a[aria-current] { color: var(--text); background: var(--fill); box-shadow: inset 0 calc(-1 * var(--u)) 0 var(--accent); }
+.wall .rooms { position: absolute; z-index: 4; top: calc(var(--top) + 8px); left: var(--edge); right: var(--edge); background: #2b2230; } /* of the room's own wood, as its arrows are */
+.wall .rooms a { color: #cbb9a8; }
+.wall .rooms a[aria-current] { color: #f6efe2; background: #54402f; box-shadow: inset 0 calc(-1 * var(--u)) 0 #ffcd75; }
 
 /* What day this screen is about, above the picture. */
 .date { flex: none; padding: calc(var(--top) + 11px) var(--edge) 10px; font-size: min(var(--t-head), 6.8vw); font-weight: var(--w-strong); line-height: var(--l-tight); text-wrap: balance; }
@@ -364,6 +378,9 @@ p.waitmsg { flex-direction: row; align-items: center; }
 /* ---------- the one big button ---------- */
 .go { display: flex; align-items: center; justify-content: center; gap: 12px; padding-bottom: 6px; font-size: var(--t-head); font-weight: var(--w-strong); line-height: var(--l-tight); color: var(--mark-ink); width: 100%; height: 72px; background: var(--accent); --b: var(--accent-edge); --lip: var(--accent-lip); }
 .go small { display: block; margin-top: 2px; font-size: var(--t-small); font-weight: var(--w-text); }
+/* Add a verse, next to Go fishing: the same gold, but a third of the room, its words under the sign. */
+.go.beside { flex: none; flex-direction: column; gap: 5px; width: auto; min-width: 96px; padding: 0 10px 6px; font-size: var(--t-note); }
+.addlink { width: 100%; margin: var(--block) 0 0; }
 .go.quiet { color: var(--text); background: var(--panel); --b: var(--line); --lip: var(--ground); }
 
 /* ---------- add, and settings ---------- */
@@ -637,6 +654,9 @@ button.month:active { background: var(--panel); }
 .ctext.xlong p { font-size: var(--v-long); line-height: var(--l-verse); }
 .vn { font-family: var(--font-ui); font-size: var(--t-note); font-weight: var(--w-text); color: #6e5f4c; vertical-align: 0.35em; line-height: 1; }
 .ctext.gaps p { line-height: 1.75; }
+/* A setting: each verse of a passage starts on a line of its own. .v is one verse, wherever verse text is set. */
+[data-lines] .v { display: block; }
+[data-lines] .v + .v { margin-top: 0.45em; }
 .w { border-bottom: 2px solid transparent; transition: color 240ms ease-out, border-color 240ms ease-out, background-color 160ms ease-out; }
 .w .rest { transition: color 240ms ease-out; }
 .w.gone, .w.gone .rest, .w.initial .rest { color: transparent; }
@@ -809,8 +829,8 @@ button.month:active { background: var(--panel); }
 #view.walled.cut-top, #view.walled.cut-bottom { -webkit-mask-image: none; mask-image: none; }
 .wall { position: absolute; inset: 0; overflow: hidden; background-color: #8b5a2b; background-size: auto, 48px 48px; background-repeat: no-repeat, repeat; image-rendering: pixelated; }
 .wall.cabin { min-height: 504px; background-color: #282031; } /* in a short window the wall scrolls rather than losing the room for plaques */
-.room { position: absolute; left: 0; top: 0; }
-.cabin .hang { position: absolute; }
+:is(.room, .guestroom) { position: absolute; left: 0; top: 0; }
+.cabin :is(.hang, .mounts) { position: absolute; }
 .along { position: absolute; inset: 0; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; } /* the room is wider than the screen */
 .along::-webkit-scrollbar { display: none; }
 .pan { position: absolute; z-index: 4; bottom: 20px; width: 48px; height: 48px; display: grid; place-items: center; background: #2b2230; --b: #6b4a35; --lip: #17121d; } /* of the room's own wood, not of the lake */
@@ -818,18 +838,41 @@ button.month:active { background: var(--panel); }
 .pan.right { right: 16px; }
 .wplus ~ .pan.right { right: 88px; }
 .pan[hidden], .moving .pan { display: none; }
-.trophy .board { position: absolute; }
-.wallbox { position: absolute; inset: var(--top) 0 0 0; }
+:is(.trophy, .mount) .board { position: absolute; }
+.wallbox { position: absolute; inset: calc(var(--top) + 56px) 0 0 0; }
+.visit .wallbox { inset: 0; }
 .wfix { position: absolute; left: 0; top: 0; pointer-events: none; }
 .trophy { position: absolute; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.trophy img.px[data-crop] { position: absolute; filter: none; } /* on the wood a fish needs no rim: its shadow sets it off */
-.trophy .cast { transform: translate(var(--step), var(--step)); } /* a hard shadow, one of the fish's own pixels down and right */
+:is(.trophy, .mount) img.px[data-crop] { position: absolute; filter: none; } /* on the wood a fish needs no rim: its shadow sets it off */
+:is(.trophy, .mount) .cast { transform: translate(var(--step), var(--step)); } /* a hard shadow, one of the fish's own pixels down and right */
 .trophy.picked { z-index: 3; outline: var(--u) solid var(--accent); outline-offset: 3px; }
 .wall.moving { cursor: crosshair; }
 .movebar { position: absolute; z-index: 4; left: var(--edge); right: 88px; bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 4px 4px 14px; background: var(--ground); font-size: var(--t-body); font-weight: var(--w-strong); }
 .trophy.lift { z-index: 3; cursor: grabbing; }
 .trophy.lift .cast { transform: translate(calc(2 * var(--step)), calc(2 * var(--step))); }
 .trophy.drop { animation: settle 240ms steps(4); }
+/* A friend's cabin, inside something of its own: as tall as that is, and never too low to show both the wall and the fire. */
+.wall.visit { position: relative; inset: auto; width: 100%; height: 100%; }
+.mount { position: absolute; }
+.barewall { position: absolute; top: 34%; left: 0; right: 0; color: #f6efe2; text-align: center; }
+/* Dust: a cobweb over a corner of the plaque, and the puff it goes in. */
+.web { position: absolute; pointer-events: none; }
+.web img { opacity: 0.9; }
+.web.blown img { opacity: 0; animation: unweb 420ms steps(6) 180ms backwards; }
+.web.blown i { position: absolute; left: 50%; top: 40%; width: var(--step); height: var(--step); background: #d9cfc0; opacity: 0; animation: puff 760ms steps(9) 180ms; }
+.web.blown i:nth-of-type(1) { --dx: 26px; --dy: -20px; }
+.web.blown i:nth-of-type(2) { --dx: 34px; --dy: 4px; }
+.web.blown i:nth-of-type(3) { --dx: 14px; --dy: 24px; }
+.web.blown i:nth-of-type(4) { --dx: -18px; --dy: 18px; }
+.web.blown i:nth-of-type(5) { --dx: -26px; --dy: -8px; }
+.web.blown i:nth-of-type(6) { --dx: -4px; --dy: -28px; }
+@keyframes unweb { from { opacity: 0.9; } to { opacity: 0; transform: translate(10px, -8px) scale(1.2); } }
+@keyframes puff { 0% { opacity: 0.9; } 60% { opacity: 0.8; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+.dustcard h3 { margin: 0; }
+.dustfoot { min-height: 116px; display: grid; align-content: center; } /* the same height when the choices have gone */
+.dustfoot .bank { padding: var(--row) 0 0; }
+.dustfoot .bank button { box-shadow: inset 0 0 0 2px var(--shade); }
+.dusted { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: var(--t-head); font-weight: var(--w-strong); }
 @keyframes settle { from { transform: translateY(-12px); } }
 .plate {
   position: absolute;
