@@ -1,0 +1,31 @@
+/* version-pick.css — the two versions read most, the button for the others, and the list it opens. Tokens, .seg, .dayb and .frame come from app.css. */
+.vp button { white-space: nowrap; }
+.vp-more > span { display: flex; align-items: center; justify-content: center; gap: 7px; }
+.ver { display: flex; flex: none; align-items: center; justify-content: center; gap: 7px; }
+.vcard .chead > div { flex: 1; min-width: 0; } /* so that whose words these are stands at the edge, as on the practice card */
+.vp-chev { flex: none; width: 8px; height: 8px; margin-top: -4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.vp .lacks, .vp-list .lacks b { text-decoration: line-through; text-decoration-thickness: 2px; }
+.dayb.vp-more { flex: 1.3; }
+
+/* The pane under the list takes every tap beside it. Its padding is what the list keeps clear of. */
+.vp-over { position: fixed; inset: 0; z-index: 25; padding: calc(8px + var(--top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); animation: appear 120ms ease-out; }
+.vp-list { position: absolute; overflow-y: auto; overscroll-behavior: contain; background: var(--panel); color: var(--text); box-shadow: var(--frame), 0 10px 28px 4px rgba(4, 8, 22, 0.55); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.vp-list > button { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 6px 14px; text-align: left; }
+.vp-list > button + button { border-top: 1px solid var(--line); }
+.vp-list b { font-size: var(--t-body); }
+.vp-list > button > span { font-size: var(--t-small); line-height: var(--l-tight); color: var(--mist); }
+.vp-list > [aria-selected='true'] { background: var(--fill); box-shadow: inset 4px 0 0 var(--accent); }
+.vp-list > [aria-selected='true'] > span { color: var(--text); }
+.vp-list > button:active { background: var(--fill); }
+.vp-list > button:focus-visible { outline-offset: -3px; }
+
+/* The way to a version's owner, beside its words. */
+.owner { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; font-family: var(--font-ui); font-size: var(--t-note); line-height: 1; text-decoration: underline; text-underline-offset: 3px; }
+
+.note .owner { margin: -14px 0 -14px 4px; } /* in a line of small print: the place to tap may be taller than the line */
+.pk-card .owner { float: right; margin: -9px -2px 0 6px; }
+
+@media (max-width: 345px) {
+  .shead .vp button { padding: 0 5px; }
+  .vp-list > button { padding: 6px 12px; }
+}

@@ -37,9 +37,9 @@ Then open http://localhost:8770/scripture/. Your progress is kept in `server/dat
 
 ### Bible text
 
-No ESV, NLT or NASB text is in this repository. Without keys the app uses 13 sample verses from the KJV, WEB and ASV, which are in the public domain, and marks them "sample".
+No copyrighted Bible text is in this repository. Without keys the app uses 13 sample verses from the KJV, WEB and ASV, which are in the public domain, and marks them "sample".
 
-For the real thing, put your own keys in `server/.env`: the ESV comes from [Crossway's API](https://api.esv.org), and the NLT and NASB from [API.Bible](https://scripture.api.bible). Each has its own terms and limits, and the app has a page that shows how much of them you have used. Once your API.Bible key is in, `http://localhost:8770/api/bibles?find=NLT` lists the ids to fill in.
+For the real thing, put your own keys in `server/.env`: the ESV comes from [Crossway's API](https://api.esv.org), the NLT, NASB and KJV from [API.Bible](https://scripture.api.bible), and the NIV, NIrV, NASB 1995, AMP, BSB, WEB and ASV from [YouVersion Platform](https://developers.youversion.com) once you have accepted each Bible's licence there. The app only offers the versions you have a key for. Each service has its own terms and limits, and the app has a page that shows how much of them you have used. Once your API.Bible key is in, `http://localhost:8770/api/bibles?find=NLT` lists the ids to fill in.
 
 ### On a Raspberry Pi
 

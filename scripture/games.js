@@ -6,6 +6,7 @@
 // GamesView.parts               the parts that need no page (cutting, choosing, swapping), for the checks in games-test.html
 //
 // ctx, from app.js: { state, save(), say(text), rerender(), sprite(name, scale), today(), verses(), fish(id, scale) }.
+// A verse of verses() may have an owner: the link that its version's licence asks for beside its words (version-pick.js), as HTML.
 // Only state.games is written: { reel, water, away }, each { plays, wins, best }. best is the fewest slips (reel, away) or the most right
 // (water), and is not there until the first catch. A game closed before its end counts for nothing.
 (function () {
@@ -253,7 +254,7 @@
     }
     return same;
   }
-  const versionsOf = (verse) => { const v = window.VerseStore.get(verse.id); return v ? Object.values(v.text).filter((t) => t && flat(t) !== flat(verse.text)) : []; };
+  const versionsOf = (verse) => window.VerseStore.wordings(verse.id).filter((t) => t && flat(t) !== flat(verse.text));
 
   // ---------- the game under way ----------
   let ctx = null;
@@ -356,7 +357,7 @@
     const more = ctx.verses().length > 1;
     const ref = '<span class="ref">' + refHTML(v.ref) + '</span>';
     return '<section class="gm-card frame"><h2>' + (more ? '<button class="gm-ref" data-game="choose" aria-expanded="' + game.choosing + '" aria-label="' + esc(v.ref) + ', change the verse">' + ref + '<i class="gm-chev" aria-hidden="true"></i></button>' : '<span class="gm-ref">' + ref + '</span>') + '</h2>'
-      + (ask ? '<p class="gm-ask">' + ask + '</p>' : '') + '<div class="gm-words' + size(v.text) + '">' + text + '</div></section>';
+      + (ask ? '<p class="gm-ask">' + ask + '</p>' : '') + '<div class="gm-words' + size(v.text) + '">' + text + '</div>' + (v.owner || '') + '</section>';
   }
   // The fish on its line. How near it is comes from --near, 0 to 1.
   const lineHTML = () => '<div class="gm-line" aria-hidden="true"><b></b><span class="gm-float">' + icon('bobber') + '</span><span class="gm-fish">' + ctx.fish(game.verse.id, 2) + '</span></div>';
@@ -404,9 +405,10 @@
   function waterHTML() {
     const r = game.rounds[game.at];
     const refs = r.kind === 'ref';
+    const owner = r.verse.owner || (!refs && (ctx.verses().find((v) => v.owner) || {}).owner); // the wrong openings are other verses' words, perhaps in a version whose licence asks for the link
     return headHTML('Which water?', '<span class="gm-round">' + (game.at + 1) + ' of ' + ROUNDS + '</span>')
       + '<div class="gm-water gm-leap" aria-hidden="true"><span class="gm-jump">' + ctx.fish(r.verse.id, 2) + '</span><span class="gm-splash">' + icon('splash') + '</span></div>'
-      + '<section class="gm-card frame gm-asks"><h2 class="gm-ask" data-first tabindex="-1">' + (refs ? 'Where is this from?' : 'How does it begin?') + '</h2>' + (refs ? '<div class="gm-words' + size(r.shown) + '"><p>' + esc(r.shown) + '</p></div>' : '<p class="gm-show">' + refHTML(r.shown) + '</p>') + '</section>'
+      + '<section class="gm-card frame gm-asks"><h2 class="gm-ask" data-first tabindex="-1">' + (refs ? 'Where is this from?' : 'How does it begin?') + '</h2>' + (refs ? '<div class="gm-words' + size(r.shown) + '"><p>' + esc(r.shown) + '</p></div>' : '<p class="gm-show">' + refHTML(r.shown) + '</p>') + (owner || '') + '</section>'
       + '<ul class="gm-options' + (refs ? '' : ' words') + '">' + r.options.map((o, i) => '<li><button data-game="option" data-i="' + i + '"><span>' + (refs ? refHTML(o) : esc(o)) + '</span></button></li>').join('') + '</ul>'
       + '<div class="gm-next"><button class="go frame lip" data-game="next">' + (game.at + 1 < ROUNDS ? 'Next' : 'See the catch') + '</button></div>';
   }

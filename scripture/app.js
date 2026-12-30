@@ -18,7 +18,6 @@
   const GROW_DAYS = [5, 9, 14, 21, 30]; // days practiced for a caught fish to be size 1 to 5 (size 1 is the day it is caught)
   const MAX_PER_WEEK = 6;
   const NEW_DAYS = 7;              // days with something landed before the first words of help go
-  const VERSIONS = ['esv', 'nlt', 'nasb'];
   const LURES = [['lure_red', 'Red'], ['lure_orange', 'Orange'], ['lure_yellow', 'Yellow'], ['lure_green', 'Green'], ['lure_teal', 'Teal'], ['lure_blue', 'Blue'], ['lure_purple', 'Purple'], ['lure_pink', 'Pink'], ['lure_white', 'White'], ['lure_brown', 'Brown']];
   const LURE_NAME_MOST = 24;       // characters in the name of a lure, as in persist.js
   const TRAY_MOST = 6;             // verses a tray of the tackle box shows before it is opened
@@ -380,18 +379,27 @@
   // (state.versions: verse id -> version), until the standard is chosen for that verse again.
   function versionOf(id) { return state.versions[id] || state.translation; }
   function setVersion(id, version) { if (version === state.translation) delete state.versions[id]; else state.versions[id] = version; }
-  function ownVersion(id) { return versionOf(id) === state.translation ? '' : versionOf(id).toUpperCase(); } // shown beside its reference; nothing for the standard
+  function label(version) { return window.VersionPick.label(version); }
+  // A verse is to be read in another version: only that verse, and its words are fetched now if they are not here.
+  function changeVersion(id, version) {
+    setVersion(id, version);
+    save();
+    if (window.VerseStore) window.VerseStore.want(id);
+  }
+  function ownVersion(id) { return versionOf(id) === state.translation ? '' : label(versionOf(id)); } // shown beside its reference; nothing for the standard
   function saidRef(id) { return refOf(id) + (ownVersion(id) ? ', ' + ownVersion(id) : ''); }
-  // The text to show for a verse in a version: { text, parts, asked, version, real, pending, missing, other }. other means the text is
+  // The text to show for a verse in a version: { text, parts, asked, version, real, pending, missing, standIn, other }. standIn names
+  // the public-domain text these words are from, where they are not the publisher's. other means the text is
   // in another version than the one asked for, which version names: the asked one lacks this verse (missing) or has not arrived.
   function textOf(id, version) {
     const want = version || versionOf(id);
     if (window.VerseStore) {
       const t = window.VerseStore.textFor(id, want) || { pending: true };
-      return { text: t.text || '', parts: t.parts && t.parts.length ? t.parts : null, asked: want, version: t.version || want, real: !!t.real, pending: !!t.pending || !t.text, missing: !!t.missing, other: !!t.text && !!t.version && t.version !== want };
+      return { text: t.text || '', parts: t.parts && t.parts.length ? t.parts : null, asked: want, version: t.version || want, real: !!t.real, pending: !!t.pending || !t.text, missing: !!t.missing, tooLong: !!t.tooLong, standIn: t.standIn || '', other: !!t.text && !!t.version && t.version !== want };
     }
     const v = BUILT_IN[id];
-    return { text: v ? v.text[want] : '', parts: null, asked: want, version: want, real: !!(window.VERSES.real && window.VERSES.real[want]), pending: !v, missing: false, other: false };
+    const has = window.VERSES.standIn[want] ? want : 'esv';
+    return { text: v ? v.text[has] : '', parts: null, asked: want, version: has, real: false, pending: !v, missing: false, standIn: window.VERSES.standIn[has], other: has !== want };
   }
   function ready(id) { return known(id) && !textOf(id).pending; } // it has text, so it can be practiced
   // null for a verse with text; otherwise why there is none yet: 'pending' or 'error'.
@@ -1492,32 +1500,38 @@
     const n = sizeOf(id);
     return '<span class="sizes" role="img" aria-label="Size ' + n + ' of ' + GROW_DAYS.length + '">' + GROW_DAYS.map((_, i) => (i < n ? sp('size_on', 2, fresh && i === n - 1 ? 'earned' : '') : shade('size_off', 2))).join('') + '</span>';
   }
-  // One verse's version switch: it changes that verse and no other. A version that has no text for this verse is dimmed; it can still be chosen, for the verses that do have it.
+  // One verse's version switch: it changes that verse and no other. A version that does not have this verse is struck through; it can still be chosen.
   function transHTML(id) {
-    return '<div class="seg trans" role="group" aria-label="Translation">'
-      + VERSIONS.map((t) => {
-        const lack = !!id && textOf(id, t).other;
-        return '<button data-tr="' + t + '"' + (lack ? ' class="lacks"' : '') + ' aria-pressed="' + (versionOf(id) === t) + '"' + (lack ? ' aria-label="' + t.toUpperCase() + ', not here yet"' : '') + '>' + (id ? versionName(id, t) : t.toUpperCase()) + '</button>';
-      }).join('') + '</div>';
+    if (!sheetView.pair) sheetView.pair = window.VersionPick.common(); // for as long as the sheet is open
+    return window.VersionPick.html({ key: 'verse', name: 'Version', pair: sheetView.pair, current: versionOf(id), attr: (v) => 'data-act="version" data-i="' + v + '"', lacks: (v) => textOf(id, v).missing });
   }
-  // Whose text this is, per verse and per version: the publisher's notice, or which public-domain text is standing in.
-  function tagHTML(t, open) {
+  function pickVersion(id) { // the list of all of them, from the verse's sheet
+    window.VersionPick.open({ key: 'verse', current: versionOf(id), lacks: (v) => textOf(id, v).missing, onPick: (v) => { if (sheetView && sheetView.id === id) { changeVersion(id, v); render(); } } });
+  }
+  // Whose text this is, per verse and per version: the publisher's notice, or which public-domain text is standing in. named: the version is
+  // not named right beside it, so a stand-in is. With it goes the way to the owner, where the licence asks for one.
+  function tagHTML(t, open, named) {
     if (t.pending) return '';
-    return '<button class="tag" data-act="note" aria-expanded="' + !!open + '" aria-label="' + (t.real ? 'Copyright' : 'Sample text') + '">' + (t.real ? '©' : 'sample') + '</button>';
+    return ownerHTML(t) + '<button class="tag" data-act="note" aria-expanded="' + !!open + '" aria-label="' + (t.real ? 'Copyright' : 'Sample text' + (named ? ', ' + t.standIn : '')) + '">' + (t.real ? '©' : (named ? t.standIn + ' ' : '') + 'sample') + '</button>';
   }
+  function ownerHTML(t) { return t.real ? window.VersionPick.linkHTML(t.version) : ''; }
   // The version as it is named beside its text. Where a public-domain text stands in, it goes by its own name: "KJV" is not to be read as ESV.
-  function versionName(id, version) {
-    const t = textOf(id, version);
-    const from = window.VerseStore;
-    return (!t.real && !t.pending && (from ? from.standIn(t.version) : window.VERSES.standIn[t.version])) || (version || versionOf(id)).toUpperCase();
+  function versionName(id) {
+    const t = textOf(id);
+    return (!t.pending && !t.other && t.standIn) || label(versionOf(id));
   }
   function noteHTML(t) {
     const from = window.VerseStore;
-    if (t.real) return '<p class="note">' + esc((from ? from.copyright(t.version) : window.VERSES.copyright[t.version]) || '') + '</p>';
-    return '<p class="note">' + esc(from ? from.standIn(t.version) : window.VERSES.standIn[t.version]) + ' standing in for ' + t.version.toUpperCase() + '</p>';
+    const bible = window.BIBLES.find((b) => b.id === t.version);
+    const own = esc(bible.name) + (bible.free ? ', public domain' : ''); // where the service sends no notice
+    if (t.real) return '<p class="note">' + (from && from.copyright(t.version) ? esc(from.copyright(t.version)) : own) + ownerHTML(t) + '</p>';
+    return '<p class="note">' + (t.standIn === bible.label ? own : esc(t.standIn) + ' standing in for ' + bible.label) + '</p>';
   }
   // The chosen version has no text for this verse, so another one is shown: say which.
-  function lackHTML(t) { return t.other ? '<p class="lack">' + (t.missing ? 'Not in ' + t.asked.toUpperCase() : 'No ' + t.asked.toUpperCase() + ' yet') + '. This is ' + t.version.toUpperCase() + '.</p>' : ''; }
+  function lackHTML(t) {
+    const line = window.VerseStore && window.VerseStore.lack(t, t.asked);
+    return line ? '<p class="lack">' + esc(line) + '</p>' : '';
+  }
   // A reference that wraps between the book and the numbers, never inside "5:16-18" or after the 1 of "1 Thessalonians".
   // own is a verse's own version, which stays with the numbers.
   function refHTML(ref, own) {
@@ -1730,8 +1744,10 @@
     return iso(d) === iso(today()) ? time : MONTHS[d.getMonth()] + ' ' + d.getDate() + ', ' + time; // the day too, once it is not today
   }
   // A stepped meter: whole segments only, green, then amber, then red. The numbers are always there as text too.
+  // Where the service names no limit there is nothing to measure against, so it is a count alone.
   function gaugeHTML(who, m) {
-    const part = m.limit ? m.used / m.limit : 0;
+    if (!m.limit) return '<div class="gauge"><div class="ghead"><span>' + esc(m.label) + '</span><span class="gv"><b>' + num(m.used) + '</b> ' + esc(m.unit || (m.used === 1 ? 'call' : 'calls')) + '</span></div></div>';
+    const part = m.used / m.limit;
     const level = part >= GAUGE_BAD ? 'bad' : part >= GAUGE_WARN ? 'warn' : 'ok';
     const on = m.used > 0 ? Math.max(1, Math.min(GAUGE_SEGS, Math.round(part * GAUGE_SEGS))) : 0;
     const unit = m.unit ? ' ' + m.unit : '';
@@ -1755,9 +1771,10 @@
     return '<div class="d30"><div class="cap" aria-hidden="true"><span>' + days.length + ' days</span><span>' + num(total) + '</span></div>'
       + '<div class="bars30" role="img" aria-label="' + esc(who) + ', calls per day over the last ' + days.length + ' days: ' + num(total) + ' in total, ' + num(days[days.length - 1]) + ' today">' + bars + '</div></div>';
   }
+  function listed(names) { return names.length < 2 ? names.join() : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
   function providerHTML(p) {
     const who = p.versions.join(' \u00b7 ');
-    const spoken = p.versions.join(' and ');
+    const spoken = listed(p.versions);
     const call = p.lastCall || {};
     const when = call.time ? clock(call.time) : '';
     const status = !p.lastCall ? '<p class="stat">' + shade('pip_off', 2) + '<span>' + (p.key === false ? 'no key yet' : 'no calls yet') + '</span></p>' : '<p class="stat' + (call.ok ? '' : ' fail') + '" role="img" aria-label="' + (call.ok ? 'Last call succeeded at ' + when : 'Last call failed with code ' + esc(call.code) + ' at ' + when) + '">'
@@ -1861,7 +1878,7 @@
         + shut + '</div>' + body + '<div class="vfish" role="img" aria-label="' + esc(saidFish(id)) + (keeper ? ', kept' : seen ? ', not kept yet' : '') + '">' + withLures(id, fishImg(id, 5, seen)) + '</div>'
         + '<div class="vmeta">' + (keeper ? sizesHTML(id) : pipsHTML(id)) + '<p>' + nextHTML(id) + '</p></div>' + tagsHTML(id)
         + '<article class="vcard frame"><div class="chead"><div><h2 class="ref">' + refHTML(v.ref) + '</h2><p class="species">' + (seen ? esc(fishName(id)) + tierTag(tierOf(id)) : '') + '</p></div>'
-        + tagHTML(t, sheetView.note) + '</div>' + (sheetView.note ? noteHTML(t) : '') + lackHTML(t)
+        + tagHTML(t, sheetView.note, true) + '</div>' + (sheetView.note ? noteHTML(t) : '') + lackHTML(t)
         + (t.pending ? waitHTML(id) : '<p class="text' + sizeCls(t.text) + '">' + plainHTML(id, t) + '</p>') + '</article></div>'
         + '<div class="sfoot">' + (sheetView.full ? '<p class="watered">' + WALL_FULL + '</p>' : '') + '<div class="sacts">' + placeHTML(id) + waterHTML(id)
         + (!keeper ? '' : '<button class="act frame lip" data-act="mount">' + (onWall(id) ? 'Take down' : 'Hang in cabin') + '</button>')
@@ -2743,7 +2760,7 @@
     const v = sheetView;
     const words = allWords(v.id);
     const at = v.gaps[0];
-    return '<article class="vcard frame dustcard"><h3 class="ref">' + refHTML(refOf(v.id)) + '</h3><p class="text' + sizeCls(textOf(v.id).text) + '">' + verseHTML(v.id, textOf(v.id)) + '</p></article>'
+    return '<article class="vcard frame dustcard"><div class="chead"><h3 class="ref">' + refHTML(refOf(v.id)) + '</h3><span class="grow"></span>' + ownerHTML(textOf(v.id)) + '</div><p class="text' + sizeCls(textOf(v.id).text) + '">' + verseHTML(v.id, textOf(v.id)) + '</p></article>'
       + '<div class="dustfoot">' + (v.done ? '<p class="dusted" role="status">' + sp('spark', 2) + 'Clean again</p>'
         : '<div class="bank" role="group" aria-label="Pick the missing word">' + window.Exercises.choices(words, at).map((i) => '<button data-pick="' + i + '"' + (v.wrong.includes(i) ? ' class="wrong" aria-disabled="true"' : '') + '>' + esc(words[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')) + '</button>').join('') + '</div>') + '</div>';
   }
@@ -2861,11 +2878,11 @@
     return box.innerHTML;
   }
   const extra = () => ({ state: state, save: save, say: (text) => { spoken.textContent = text; }, rerender: render, sprite: (name, scale) => (window.SPRITES.sprites[name] ? drawnHTML(sp(name, scale)) : '') });
-  // His verses for a game: those with their text in the standard version, this week's first.
+  // His verses for a game: those with words here, in the version he reads each in, this week's first.
   function gameVerses() {
     const week = weekIds(today());
-    return week.concat(myVerses().filter((id) => !week.includes(id))).map((id) => ({ id: id, t: textOf(id, state.translation) })).filter((v) => !v.t.pending && !v.t.other)
-      .map((v) => ({ id: v.id, ref: refOf(v.id), text: v.t.text, parts: v.t.parts || [{ n: null, text: v.t.text }], kept: isKeeper(v.id), thisWeek: week.includes(v.id), tier: cardTier(state.fish[v.id]) }));
+    return week.concat(myVerses().filter((id) => !week.includes(id))).map((id) => ({ id: id, t: textOf(id) })).filter((v) => !v.t.pending)
+      .map((v) => ({ id: v.id, ref: refOf(v.id), text: v.t.text, parts: v.t.parts || [{ n: null, text: v.t.text }], owner: ownerHTML(v.t), kept: isKeeper(v.id), thisWeek: week.includes(v.id), tier: cardTier(state.fish[v.id]) }));
   }
   const cardTier = (fish) => ({ rare: 'rare', legend: 'legendary' }[tierOfFish(fish)] || 'common'); // as a card and these two screens name it
   // What friends see of him: numbers, days and fish. No reference and no words.
@@ -3160,7 +3177,7 @@
   // Screens are redrawn whole, so a control is remembered by its data attributes rather than by its element.
   function focusKey(el) {
     if (!el || !el.dataset) return null;
-    const parts = ['act', 'id', 'week', 'i', 'mode', 'tr', 'w', 'step', 'nav', 'f'].filter((k) => el.dataset[k] !== undefined);
+    const parts = ['act', 'id', 'week', 'i', 'mode', 'w', 'step', 'nav', 'f'].filter((k) => el.dataset[k] !== undefined);
     return parts.length ? parts.map((k) => '[data-' + k + '="' + el.dataset[k] + '"]').join('') : null;
   }
   function giveFocusBack() {
@@ -3491,7 +3508,7 @@
     const ref = refOf(id);
     const el = document.createElement('article');
     const head = (withRef) => '<div class="chead">' + (withRef ? '<h2 class="ref">' + refHTML(ref) + '</h2>' + lureMarks(id) : '') + '<span class="grow"></span>' + tagHTML(t, card.note)
-      + '<button class="ver" data-act="version" aria-label="' + versionName(id) + '. Change the version">' + versionName(id) + '</button></div>' + (card.note ? noteHTML(t) : '') + lackHTML(t);
+      + '<button class="ver" data-act="version" aria-haspopup="listbox" aria-expanded="false" aria-label="' + versionName(id) + '. Change the version">' + versionName(id) + '<i class="vp-chev" aria-hidden="true"></i></button></div>' + (card.note ? noteHTML(t) : '') + lackHTML(t);
     const verse = (words, cls) => '<div class="ctext cuts' + cls + sizeCls(t.text) + '">' + (cls ? '<p>' : '<p class="spoken">' + plainHTML(id, t) + '</p><p aria-hidden="true">') + words + '</p></div>'; // a whole verse is read out as one text, not word by word
     const step = STEPS[card.step].id;
     el.className = 'card up';
@@ -3762,6 +3779,7 @@
 
   practice.addEventListener('click', (e) => {
     const s = state.session;
+    if (e.target.closest('a[href]')) return; // to the owner of these words, not a turn of the card
     const el = e.target.closest('[data-act], [data-step], [data-pick]');
     skipLanding();
     if (!s || !el || !el.isConnected || el.closest('[aria-disabled="true"]') || (rillAnim && rillAnim.done) || Date.now() - swipedAt < 60) return;
@@ -3789,13 +3807,13 @@
     else if (act === 'tool') useTool(el.dataset.tool);
     else if (act === 'note') { card.note = !card.note; save(); renderPractice(); }
     else if (act === 'version') {
-      stopWork();
-      setVersion(id, VERSIONS[(VERSIONS.indexOf(versionOf(id)) + 1) % VERSIONS.length]);
-      Object.assign(card, { shown: [], missed: [], work: '', wrong: 0 }); // other words, so other gaps
-      save();
-      renderPractice();
-      const v = practice.querySelector('.card.up .side:not([inert]) .ver');
-      if (v) v.focus({ preventScroll: true });
+      window.VersionPick.open({ key: 'card', find: () => practice.querySelector('.card.up .side:not([inert]) .ver'), current: versionOf(id), lacks: (v) => textOf(id, v).missing, onPick(version) {
+        if (state.session !== s || s.card !== card || version === versionOf(id)) return;
+        stopWork();
+        Object.assign(card, { shown: [], missed: [], work: '', wrong: 0 }); // other words, so other gaps
+        changeVersion(id, version);
+        renderPractice();
+      } });
     } else if (act === 'card') {
       if (card.work === 'type' && !card.turned && !practice.classList.contains('typing') && hiddenWords().length) startTyping(); // the keyboard was put away: bring it back
       else if (!practice.classList.contains('typing')) turn();
@@ -3871,7 +3889,10 @@
     else if (act === 'ownno') { confirming = false; drawProgress('[data-act="own"]'); }
     else if (act === 'ownask') { location.hash = '#settings'; setTimeout(() => { confirming = true; drawProgress('[data-act="ownno"]'); view.querySelector('.prog').scrollIntoView({ block: 'center' }); }, 60); }
     else if (act === 'ownyes') { startOwn(); view.querySelector('.phead a').focus({ preventScroll: true }); }
-    else if (act === 'std') { state.translation = el.dataset.i; save(); render(); } // a verse with a version of its own keeps it
+    else if (act === 'std') {
+      const to = (version) => { state.translation = version; save(); if (window.VerseStore) window.VerseStore.wantAll(); render(); }; // a verse with a version of its own keeps it
+      if (el.dataset.i === 'more') window.VersionPick.open({ key: 'std', current: state.translation, onPick: to }); else to(el.dataset.i);
+    }
     else if (act === 'lines') { if (el.dataset.i === '1') state.lines = true; else delete state.lines; applyPhase(); save(); render(); }
     else if (act === 'rday') { state.reviewDay = Number(el.dataset.i); settleToday(); save(); render(); }
   });
@@ -3880,9 +3901,12 @@
     else if (e.target.closest('[data-act="add"]')) openAdd(iso(weekStart(today())), view); // the button is gone once there is a verse
   });
   sheet.addEventListener('click', (e) => {
-    const el = e.target.closest('[data-act], [data-tr], [data-pick]');
+    const el = e.target.closest('[data-act], [data-pick]');
     if (!el && e.target !== sheet) return; // a tap on the dark backdrop closes the sheet
-    if (el && el.dataset.tr) { setVersion(sheetView.id, el.dataset.tr); save(); render(); return; } // the row under it shows its version too
+    if (el && el.dataset.act === 'version') {
+      if (el.dataset.i === 'more') pickVersion(sheetView.id); else { changeVersion(sheetView.id, el.dataset.i); render(); } // all of it: the row under the sheet shows its version too
+      return;
+    }
     if (el && el.dataset.act === 'retry') { retry(el.dataset.id); return; }
     if (el && ['up', 'down', 'later'].includes(el.dataset.act)) {
       const id = sheetView.id;
@@ -3990,7 +4014,7 @@
           last = to;
           setTimeout(() => { last = null; });
         }
-        if (ok && VERSIONS.includes(version)) { setVersion(verse.id, version); save(); }
+        if (ok && window.BIBLES.some((b) => b.id === version)) changeVersion(verse.id, version);
         render();
         const row = view.querySelector('.vrow.fresh');
         if (row) row.scrollIntoView({ block: 'nearest' });
@@ -4372,7 +4396,7 @@
   // Never over a catch, an open sheet or a row in his hand: each of those ends in a render, which asks again.
   function award() {
     if (state.session || sheetView || carry || drag || moving || document.hidden) return;
-    if (inGame()) { awardTimer = setTimeout(award, AWARD_MS); return; } // a game ends without a render
+    if (window.VersionPick.isOpen() || inGame()) { awardTimer = setTimeout(award, AWARD_MS); return; } // a game ends without a render
     if ([...document.querySelectorAll('[role="dialog"], dialog')].some((el) => el.offsetParent || el.open)) { // the picker, a message or the sign-in: they close without a render
       awardTimer = setTimeout(award, AWARD_MS);
       return;
@@ -4443,6 +4467,7 @@
       localStorage.removeItem('stillwaters.welcome.v1');
       if (state.sample) startOwn();
     }
+    window.VersionPick.setup({ ids: myVerses, versionOf: versionOf, standard: () => state.translation });
     startDate();
     save();
     if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => state);
@@ -4503,7 +4528,7 @@
     render();
     window.addEventListener('stillwaters:server', () => { drawProgress(); showSignin(); });
     // Nothing is loaded again under his hands: not in a run through the verses, not with anything open, not while a row or a fish is being carried.
-    if (window.Persist && window.Persist.whileBusy) window.Persist.whileBusy(() => !!(state.session || sheetView || carry || drag || moving || confirming || inGame()) || [...document.querySelectorAll('[role="dialog"], dialog, #keys:focus, input:focus, textarea:focus')].some((el) => el.open || el.offsetParent));
+    if (window.Persist && window.Persist.whileBusy) window.Persist.whileBusy(() => !!(state.session || sheetView || carry || drag || moving || confirming || inGame() || window.VersionPick.isOpen()) || [...document.querySelectorAll('[role="dialog"], dialog, #keys:focus, input:focus, textarea:focus')].some((el) => el.open || el.offsetParent));
     window.addEventListener('stillwaters:replaced', () => location.reload());
     if (window.Persist && window.Persist.sync) window.Persist.sync().then((r) => { if (r && r.adopted) location.reload(); }).catch(() => {}); // the server had a newer copy
   }

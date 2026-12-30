@@ -7,7 +7,7 @@ Keys live in server/.env and never reach the app's pages. Verse text and a log o
 Bible service are kept in server/data.db, which is what the usage screen reads.
 
 Every /api route answers JSON. A failure is { "error": { "code", "message" } }, where code is one of
-bad_ref, no_such_verse, not_in_version, no_key, limit (also "resets": a date), upstream, offline,
+bad_ref, no_such_verse, not_in_version, no_key, limit (also "resets": a date), too_long (more verses than that version allows at once), upstream, offline,
 bad_state, too_large and stale (a refused PUT /api/state), bad_message, too_large, busy and full (a refused
 POST /api/message), private (the inbox, asked for by someone else), signin (sign in first), bad_signin, bad_name,
 taken, bad_password, bad_invite and wait (a refused sign-in), bad_card (a refused PUT /api/card), bad_friend (a nibble, a verse or an
@@ -58,6 +58,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
+from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -66,6 +67,7 @@ PORT = int(os.environ.get('PORT', 8770))
 OFFLINE_KINDS = ('.html', '.js', '.css', '.woff2', '.png', '.webmanifest')  # what the offline copy keeps
 APP_FOLDERS = ('/scripture/', '/garden/')  # the only folders served as pages; server/ holds keys and must never be served
 REFRESH_DAYS = 25  # API.Bible asks for stored text to be refreshed at least every 30 days, so fetch again a little early
+KEEP_SECONDS = REFRESH_DAYS * 86400  # what a phone is told about text whose publisher does not say how long it may be kept
 API_BIBLE_MONTHLY_CALLS = 5000  # free Starter plan
 API_BIBLE_LICENSED_BIBLES = 3
 STATE_BYTES = 1_000_000  # the largest record accepted; a full year is about a tenth of this
@@ -89,6 +91,7 @@ NIBBLE_DAYS, GIFTS_DAILY, GIFTS_WAITING = 7, 5, 20  # how long a nibble shows, h
 TOKEN_CHARS = 16  # a shorter CREATOR_TOKEN could be guessed, so it opens nothing
 STATE_COPIES, STATE_DAYS = 10, 30  # what is kept of it: the last copies, and the last one of each of the last days it changed
 ESV_DAILY_CALLS, ESV_HOURLY_CALLS, ESV_STORED_VERSES = 5000, 1000, 500
+BIBLICA_VERSES = 25  # Biblica's licence: the most verses of the NIV or NIrV shown at a time
 
 # The python.org build of Python on a Mac does not know where the system keeps its root certificates, so name the file when it is there.
 # Raspberry Pi OS needs nothing extra. Certificates are still checked either way.
@@ -98,15 +101,24 @@ if Path('/etc/ssl/cert.pem').exists():
 
 settings = dict(line.split('=', 1) for line in (ROOT / 'server' / '.env').read_text().splitlines() if '=' in line and not line.startswith('#'))
 
-# Which service serves each version, and for API.Bible which of its Bibles.
+# Every version there is, in the order the app lists them: its label, which service serves it, which of that service's Bibles it is, and the most verses it may show at once.
 VERSIONS = {
-    'nlt': {'provider': 'API.Bible', 'bible_id': settings['API_BIBLE_NLT_ID']},
-    'nasb': {'provider': 'API.Bible', 'bible_id': settings['API_BIBLE_NASB_ID']},
-    'esv': {'provider': 'Crossway'},
+    'esv': {'label': 'ESV', 'provider': 'Crossway'},
+    'niv': {'label': 'NIV', 'provider': 'YouVersion', 'bible_id': 111, 'most': BIBLICA_VERSES},
+    'nlt': {'label': 'NLT', 'provider': 'API.Bible', 'bible_id': settings['API_BIBLE_NLT_ID']},
+    'nasb': {'label': 'NASB', 'provider': 'API.Bible', 'bible_id': settings['API_BIBLE_NASB_ID']},  # the 2020 edition
+    'kjv': {'label': 'KJV', 'provider': 'API.Bible', 'bible_id': settings.get('API_BIBLE_KJV_ID') or 'de4e12af7f28f599-02'},
+    'nasb95': {'label': 'NASB95', 'provider': 'YouVersion', 'bible_id': 100},
+    'amp': {'label': 'AMP', 'provider': 'YouVersion', 'bible_id': 1588},
+    'nirv': {'label': 'NIrV', 'provider': 'YouVersion', 'bible_id': 110, 'most': BIBLICA_VERSES},
+    'bsb': {'label': 'BSB', 'provider': 'YouVersion', 'bible_id': 3034},
+    'web': {'label': 'WEB', 'provider': 'YouVersion', 'bible_id': 206},
+    'asv': {'label': 'ASV', 'provider': 'YouVersion', 'bible_id': 12},
 }
-KEY_NAMES = {'API.Bible': 'API_BIBLE_KEY', 'Crossway': 'ESV_API_KEY'}
+KEY_NAMES = {'API.Bible': 'API_BIBLE_KEY', 'Crossway': 'ESV_API_KEY', 'YouVersion': 'YOUVERSION_APP_KEY'}
 BIBLES_URL = f'{settings["API_BIBLE_URL"]}/v1/bibles'
 NASB_URL = f'{BIBLES_URL}/{VERSIONS["nasb"]["bible_id"]}'  # the Bible the book list and the verse counts are read from
+YOUVERSION_URL = 'https://api.youversion.com/v1/bibles'
 ESV_URL = 'https://api.esv.org/v3/passage/text/'
 ESV_OPTIONS = 'include-passage-references=false&include-footnotes=false&include-headings=false&include-short-copyright=false&indent-paragraphs=0&indent-poetry=false'
 
@@ -119,6 +131,8 @@ BOOKS = {name: code for code, name in BOOK_BY_CODE.items()} | {'Psalms': 'PSA', 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS verse_text (ref TEXT, version TEXT, text TEXT, copyright TEXT, fums_token TEXT, fetched_at TEXT, PRIMARY KEY (ref, version));
 CREATE TABLE IF NOT EXISTS passage_text (book TEXT, chapter INTEGER, first INTEGER, last INTEGER, version TEXT, text TEXT, parts TEXT, copyright TEXT, fums_token TEXT, fetched_at TEXT, PRIMARY KEY (book, chapter, first, last, version));
+CREATE TABLE IF NOT EXISTS youversion_text (book TEXT, chapter INTEGER, first INTEGER, last INTEGER, version TEXT, text TEXT, parts TEXT, copyright TEXT, fetched_at TEXT, keep INTEGER, expires REAL, PRIMARY KEY (book, chapter, first, last, version));
+CREATE TABLE IF NOT EXISTS youversion_notice (version TEXT PRIMARY KEY, copyright TEXT, fetched_at TEXT);
 CREATE TABLE IF NOT EXISTS book (position INTEGER PRIMARY KEY, id TEXT, name TEXT, abbr TEXT, chapters INTEGER);
 CREATE TABLE IF NOT EXISTS chapter_verses (book TEXT, chapter INTEGER, verses INTEGER, PRIMARY KEY (book, chapter));
 CREATE TABLE IF NOT EXISTS api_call (provider TEXT, at TEXT, status INTEGER);
@@ -160,14 +174,19 @@ def next_month(now):
     return (now.replace(day=1) + timedelta(days=32)).replace(day=1).date().isoformat()
 
 
+def key_for(provider):
+    key = settings.get(KEY_NAMES[provider])
+    if not key:
+        raise ApiError(503, 'no_key', f'There is no key for {provider} yet.')
+    return key
+
+
 def call(db, provider, url):
     """Make one request to a Bible service and log it, whether it worked or not, so the usage screen counts every call.
 
-    Returns (200, body) or (404, {}): only the caller knows what a missing passage means. Every other failure is an ApiError.
+    Returns (200, body, headers) or (404, {}, headers): only the caller knows what a missing passage means. Every other failure is an ApiError.
     """
-    key = settings[KEY_NAMES[provider]]
-    if not key:
-        raise ApiError(503, 'no_key', f'There is no key for {provider} yet.')
+    key = key_for(provider)
 
     # The limits are checked before calling, so the app never runs into the service's own refusal.
     now = datetime.now()
@@ -175,6 +194,8 @@ def call(db, provider, url):
     if provider == 'API.Bible':
         limits, resets = [('%Y-%m', API_BIBLE_MONTHLY_CALLS, next_month(now))], next_month(now)
         headers = {'api-key': key}
+    elif provider == 'YouVersion':  # publishes no number, so there is nothing to check first; its refusal says how long to wait
+        limits, headers = [], {'x-yvp-app-key': key}
     else:
         limits, resets = [('%Y-%m-%d', ESV_DAILY_CALLS, tomorrow), ('%Y-%m-%dT%H', ESV_HOURLY_CALLS, (now + timedelta(hours=1)).date().isoformat())], tomorrow
         headers = {'Authorization': f'Token {key}'}
@@ -186,22 +207,27 @@ def call(db, provider, url):
     request = urllib.request.Request(url, headers=headers | {'User-Agent': 'verse-memory-server/1.0'})
     try:
         with urllib.request.urlopen(request, timeout=20, context=TLS) as response:
-            status, raw = response.status, response.read()
+            status, raw, answered = response.status, response.read(), response.headers
     except urllib.error.HTTPError as error:  # a refused call (bad key, unknown passage, over the limit) still counts and is reported
-        status, raw = error.code, b''
+        status, raw, answered = error.code, b'', error.headers
     except (OSError, http.client.HTTPException) as error:  # no answer at all: no network, no such host, timed out, cut off
         raise ApiError(502, 'offline', 'The words could not be fetched.') from error
     db.execute('INSERT INTO api_call VALUES (?, ?, ?)', (provider, datetime.now().isoformat(timespec='seconds'), status))
     db.commit()
 
     if status == 404:
-        return 404, {}
+        return 404, {}, answered
     if status == 429:
+        if provider == 'YouVersion':
+            wait = answered.get('Retry-After', '')
+            resets = (now + timedelta(seconds=int(wait) if re.fullmatch('[0-9]{1,7}', wait) else 0)).date().isoformat()
         raise ApiError(429, 'limit', f'{provider} has no calls left.', resets=resets)
+    if provider == 'YouVersion' and status in (401, 403):
+        raise ApiError(503, 'no_key', 'This Bible is not licensed to this YouVersion app key.')
     if status != 200:
         raise ApiError(502, 'upstream', f'{provider} answered {status}.')
     try:
-        return 200, json.loads(raw)
+        return 200, json.loads(raw), answered
     except ValueError as error:
         raise ApiError(502, 'upstream', f'{provider} answered {status}, but not with JSON.') from error
 
@@ -225,12 +251,42 @@ def leaves(items):
                 yield None, ' '
 
 
+class YouVersionWords(HTMLParser):
+    """Reads YouVersion's HTML into found = [[verse number, words], ...]. An empty <span class="yv-v" v="16"> stands where each verse starts.
+
+    Left out: the printed verse number (yv-vlbl) and a psalm's title (d), which API.Bible leaves out as well.
+    What is printed in small capitals comes in small letters: the name of God (nd, or in some versions sc for all but its first letter) and the NASB's and AMP's
+    quotations of the Old Testament (sc). It is written in capitals here, as in the other versions, because LORD is another word than Lord.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.found, self.kinds = [[None, '']], []
+
+    def handle_starttag(self, tag, attrs):
+        about = dict(attrs)
+        if tag != 'br':  # the one tag here that is never closed
+            self.kinds.append(about.get('class'))
+        if about.get('class') == 'yv-v':
+            self.found.append([int(about['v']) if about['v'].isdigit() else None, ''])  # verses printed as one would be "20-21"
+
+    def handle_endtag(self, tag):
+        if tag != 'br':
+            self.kinds.pop()
+        if tag != 'span':  # a line ends
+            self.found[-1][1] += ' '
+
+    def handle_data(self, data):
+        if 'yv-vlbl' not in self.kinds and 'd' not in self.kinds:
+            self.found[-1][1] += data.upper() if 'nd' in self.kinds or 'sc' in self.kinds else data
+
+
 def verse_count(db, book, chapter):
     """How many verses a chapter has. Asked of API.Bible once per chapter, ever."""
     row = db.execute('SELECT verses FROM chapter_verses WHERE book = ? AND chapter = ?', (book, chapter)).fetchone()
     if row:
         return row[0]
-    status, body = call(db, 'API.Bible', f'{NASB_URL}/chapters/{book}.{chapter}/verses')
+    status, body, _ = call(db, 'API.Bible', f'{NASB_URL}/chapters/{book}.{chapter}/verses')
     if status == 404 or not body['data']:
         raise ApiError(404, 'no_such_verse', f'{BOOK_BY_CODE[book]} has no chapter {chapter}.')
     verses = int(body['data'][-1]['id'].rsplit('.', 1)[1])  # the last verse's number, which is the count even if a number is skipped on the way
@@ -646,7 +702,7 @@ class Handler(SimpleHTTPRequestHandler):
 
         # /api/bibles?find=NLT : the English Bibles this key can use, to look up the ids that go in server/.env
         if path == '/api/bibles':
-            status, body = call(db, 'API.Bible', f'{BIBLES_URL}?language=eng')
+            status, body, _ = call(db, 'API.Bible', f'{BIBLES_URL}?language=eng')
             wanted = query.get('find', '').lower()
             return {'status': status, 'bibles': [{'id': b['id'], 'abbreviation': b['abbreviation'], 'name': b['name']} for b in body.get('data', []) if wanted in (b['abbreviation'] + ' ' + b['name']).lower()]}
 
@@ -654,7 +710,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/api/books':
             rows = db.execute('SELECT id, name, abbr, chapters FROM book ORDER BY position').fetchall()
             if not rows:
-                status, body = call(db, 'API.Bible', f'{NASB_URL}/books?include-chapters=true')
+                status, body, _ = call(db, 'API.Bible', f'{NASB_URL}/books?include-chapters=true')
                 rows = [(b['id'], b['name'], b['abbreviation'], sum(c['number'].isdigit() for c in b['chapters'])) for b in body['data']]  # each book also lists a chapter called "intro"
                 db.executemany('INSERT OR REPLACE INTO book VALUES (?, ?, ?, ?, ?)', [(position, *row) for position, row in enumerate(rows)])
                 db.commit()
@@ -667,7 +723,8 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ApiError(400, 'bad_ref', 'Ask for a book code and a chapter number, such as book=ROM&chapter=8.')
             return {'book': book, 'chapter': int(chapter), 'verses': verse_count(db, book, int(chapter))}
 
-        # /api/passage?book=ROM&chapter=8&first=28&last=30&version=nlt : stored text, whole and verse by verse, fetched first if missing or due for its refresh
+        # /api/passage?book=ROM&chapter=8&first=28&last=30&version=nlt : stored text, whole and verse by verse, fetched first if missing or due for its refresh.
+        # keep is how many seconds after fetchedAt the phone may go on using its copy.
         if path == '/api/passage':
             book, version = query.get('book', '').upper(), query.get('version', '').lower()
             numbers = [query.get('chapter', ''), query.get('first', ''), query.get('last') or query.get('first', '')]
@@ -677,20 +734,28 @@ class Handler(SimpleHTTPRequestHandler):
             if first > last:
                 raise ApiError(400, 'bad_ref', 'The first verse comes after the last one.')
             ref = f'{BOOK_BY_CODE[book]} {chapter}:{first}' + (f'-{last}' if last > first else '')
-            provider, place = VERSIONS[version]['provider'], (book, chapter, first, last, version)
-            row = db.execute('SELECT text, parts, copyright, fums_token, fetched_at FROM passage_text WHERE book = ? AND chapter = ? AND first = ? AND last = ? AND version = ?', place).fetchone()
+            label, provider, place = VERSIONS[version]['label'], VERSIONS[version]['provider'], (book, chapter, first, last, version)
+            most = VERSIONS[version].get('most', VERSES)
+            if last - first + 1 > most:
+                raise ApiError(400, 'too_long', f'This version allows {most} verses at a time.')
+            if provider == 'YouVersion':  # its text may be used only for as long as it said when it sent it, so what is past that goes first, whoever's it was
+                db.execute('DELETE FROM youversion_text WHERE expires <= ?', (time.time(),))
+                db.commit()
+                row = db.execute("SELECT text, parts, copyright, '', fetched_at, keep FROM youversion_text WHERE book = ? AND chapter = ? AND first = ? AND last = ? AND version = ?", place).fetchone()
+            else:
+                row = db.execute('SELECT text, parts, copyright, fums_token, fetched_at, ? FROM passage_text WHERE book = ? AND chapter = ? AND first = ? AND last = ? AND version = ?', (KEEP_SECONDS, *place)).fetchone()
             if not row or (provider == 'API.Bible' and datetime.fromisoformat(row[4]) < now - timedelta(days=REFRESH_DAYS)):
                 try:
-                    if not settings[KEY_NAMES[provider]]:
-                        raise ApiError(503, 'no_key', f'There is no key for {provider} yet.')
+                    key_for(provider)  # without one there is no point in counting verses
                     if last > verse_count(db, book, chapter):
                         raise ApiError(404, 'no_such_verse', f'{BOOK_BY_CODE[book]} {chapter} has {verse_count(db, book, chapter)} verses.')
 
-                    # Both branches end with found = [(verse number, text), ...] in reading order. A verse number of None marks words that belong to no single verse.
+                    # Each branch ends with found = [(verse number, text), ...] in reading order. A verse number of None marks words that belong to no single verse.
+                    keep = KEEP_SECONDS
                     if provider == 'API.Bible':
                         # Asked for as JSON, where every run of words names its verse, rather than as text with [28] markers in it.
                         options = 'content-type=json&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=true'
-                        status, body = call(db, provider, f'{BIBLES_URL}/{VERSIONS[version]["bible_id"]}/passages/{book}.{chapter}.{first}-{book}.{chapter}.{last}?{options}')
+                        status, body, _ = call(db, provider, f'{BIBLES_URL}/{VERSIONS[version]["bible_id"]}/passages/{book}.{chapter}.{first}-{book}.{chapter}.{last}?{options}')
                         found = []
                         for verse_id, words in leaves(body['data']['content'] if status == 200 else []):
                             match = re.fullmatch(rf'{book}\.{chapter}\.([0-9]+)', verse_id or '')
@@ -700,26 +765,53 @@ class Handler(SimpleHTTPRequestHandler):
                             elif words.strip():
                                 found.append((number, words))
                         notice, token = (body['data']['copyright'], body['meta']['fumsToken']) if status == 200 else ('', '')
+                    elif provider == 'YouVersion':
+                        # The notice comes with the Bible, not with the passage, so it is asked for once and kept apart from the text.
+                        bible = f'{YOUVERSION_URL}/{VERSIONS[version]["bible_id"]}'
+                        known = db.execute('SELECT copyright, fetched_at FROM youversion_notice WHERE version = ?', (version,)).fetchone()
+                        if not known or datetime.fromisoformat(known[1]) < now - timedelta(days=REFRESH_DAYS):
+                            try:
+                                status, body, _ = call(db, provider, bible)
+                                known = (body.get('copyright') or '',)  # the ASV has none
+                                db.execute('INSERT OR REPLACE INTO youversion_notice VALUES (?, ?, ?)', (version, known[0], now.isoformat(timespec='seconds')))
+                                db.commit()
+                            except ApiError:
+                                if not known:
+                                    raise
+                        notice, token = known[0], ''
+                        verses = f'{first}-{last}' if last > first else first
+                        status, body, answered = call(db, provider, f'{bible}/passages/{book}.{chapter}.{verses}?format=html&include_headings=false&include_notes=false')
+                        reader = YouVersionWords()
+                        reader.feed(body.get('content', ''))
+                        reader.close()
+                        found = [(number, words) for number, words in reader.found if words.strip()]  # a verse this version leaves out comes as a number without words
+                        # Their rule: max-age, less the Age it already had on arrival. Without one, or when it is not for sharing, it serves this one answer only.
+                        rules = answered.get('Cache-Control', '').lower()
+                        age, most_age = re.fullmatch('[0-9]+', answered.get('Age', '')), re.search('(?<![a-z-])max-age=([0-9]+)', rules)
+                        keep = max(0, int(most_age[1]) - int(age[0] if age else 0)) if most_age and not re.search('private|no-store|no-cache', rules) else 0
                     else:
-                        status, body = call(db, provider, f'{ESV_URL}?q={urllib.parse.quote(ref)}&include-verse-numbers=true&include-first-verse-numbers=true&{ESV_OPTIONS}')
+                        status, body, _ = call(db, provider, f'{ESV_URL}?q={urllib.parse.quote(ref)}&include-verse-numbers=true&include-first-verse-numbers=true&{ESV_OPTIONS}')
                         pieces = re.split(r'\[([0-9]+)\]', ''.join(body.get('passages', [])))  # [words before the first number, number, words, number, words, ...]
                         found = [(None, pieces[0])] * bool(pieces[0].strip()) + [(int(number), words) for number, words in zip(pieces[1::2], pieces[2::2])]
                         notice, token = 'ESV', ''
                     if not found:
-                        raise ApiError(404, 'not_in_version', f'The {version.upper()} does not have {ref}.')
+                        raise ApiError(404, 'not_in_version', f'The {label} does not have {ref}.')
 
                     parts = [{'n': number, 'text': tidy(words)} for number, words in found]
                     text = ' '.join(part['text'] for part in parts)
                     order = [part['n'] for part in parts]
                     if None in order or order != sorted(set(order)) or order[0] < first or order[-1] > last:  # not a clean run of verses: keep it whole rather than guess
                         parts = [{'n': first, 'text': text}]
-                    row = (text, json.dumps(parts), ' '.join(notice.split()), token, now.isoformat(timespec='seconds'))
-                    db.execute('INSERT OR REPLACE INTO passage_text VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (*place, *row))
+                    row = (text, json.dumps(parts), ' '.join(notice.split()), token, now.isoformat(timespec='seconds'), keep)
+                    if provider != 'YouVersion':
+                        db.execute('INSERT OR REPLACE INTO passage_text VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (*place, *row[:5]))
+                    elif keep:
+                        db.execute('INSERT OR REPLACE INTO youversion_text VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (*place, *row[:3], row[4], keep, now.timestamp() + keep))
                     db.commit()
                 except ApiError:
                     if not row:  # a refresh that fails keeps the stored text
                         raise
-            return {'ref': ref, 'version': version, 'text': row[0], 'parts': json.loads(row[1]), 'copyright': row[2], 'fumsToken': row[3], 'fetchedAt': row[4]}
+            return {'ref': ref, 'version': version, 'text': row[0], 'parts': json.loads(row[1]), 'copyright': row[2], 'fumsToken': row[3], 'fetchedAt': row[4], 'keep': row[5]}
 
         # /api/verse?ref=John 3:16&version=nlt : the same for a reference as the app writes it, as one string
         if path == '/api/verse':
@@ -727,51 +819,57 @@ class Handler(SimpleHTTPRequestHandler):
             match = re.fullmatch(r'(.+?) ([1-9][0-9]{0,2}):([1-9][0-9]{0,2})(?:-([1-9][0-9]{0,2}))?', ref)
             if not match or match[1] not in BOOKS or version not in VERSIONS or int(match[4] or match[3]) < int(match[3]):
                 raise ApiError(400, 'bad_ref', 'Ask for a verse such as ref=John 3:16&version=nlt.')
+            label, provider = VERSIONS[version]['label'], VERSIONS[version]['provider']
+            if provider == 'YouVersion':  # one call brings the text whole and in verses, so the passage's copy serves here too
+                whole = self.answer(db, '/api/passage', {'book': BOOKS[match[1]], 'chapter': match[2], 'first': match[3], 'last': match[4] or match[3], 'version': version})
+                return {'ref': ref} | {field: whole[field] for field in ('version', 'text', 'copyright', 'fumsToken', 'fetchedAt', 'keep')}
             row = db.execute('SELECT text, copyright, fums_token, fetched_at FROM verse_text WHERE ref = ? AND version = ?', (ref, version)).fetchone()
-            provider = VERSIONS[version]['provider']
             if not row or (provider == 'API.Bible' and datetime.fromisoformat(row[3]) < now - timedelta(days=REFRESH_DAYS)):
                 try:
                     if provider == 'API.Bible':
                         book, (chapter, first, last) = BOOKS[match[1]], match.groups()[1:]
                         options = 'content-type=text&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=false'
-                        status, body = call(db, provider, f'{BIBLES_URL}/{VERSIONS[version]["bible_id"]}/passages/{book}.{chapter}.{first}-{book}.{chapter}.{last or first}?{options}')
+                        status, body, _ = call(db, provider, f'{BIBLES_URL}/{VERSIONS[version]["bible_id"]}/passages/{book}.{chapter}.{first}-{book}.{chapter}.{last or first}?{options}')
                         fetched = status == 200 and (body['data']['content'], body['data']['copyright'], body['meta']['fumsToken'])
                     else:
-                        status, body = call(db, provider, f'{ESV_URL}?q={urllib.parse.quote(ref)}&include-verse-numbers=false&include-first-verse-numbers=false&{ESV_OPTIONS}')
+                        status, body, _ = call(db, provider, f'{ESV_URL}?q={urllib.parse.quote(ref)}&include-verse-numbers=false&include-first-verse-numbers=false&{ESV_OPTIONS}')
                         fetched = bool(body.get('passages')) and (body['passages'][0], 'ESV', '')
                     if not fetched:
-                        raise ApiError(404, 'not_in_version', f'The {version.upper()} does not have {ref}.')
+                        raise ApiError(404, 'not_in_version', f'The {label} does not have {ref}.')
                     row = (tidy(fetched[0]), ' '.join(fetched[1].split()), fetched[2], now.isoformat(timespec='seconds'))
                     db.execute('INSERT OR REPLACE INTO verse_text VALUES (?, ?, ?, ?, ?, ?)', (ref, version, *row))
                     db.commit()
                 except ApiError:
                     if not row:
                         raise
-            return {'ref': ref, 'version': version, 'text': row[0], 'copyright': row[1], 'fumsToken': row[2], 'fetchedAt': row[3]}
+            return {'ref': ref, 'version': version, 'text': row[0], 'copyright': row[1], 'fumsToken': row[2], 'fetchedAt': row[3], 'keep': KEEP_SECONDS}
 
-        # /api/usage : calls against each limit, in the shape scripture/usage.js describes
+        # /api/usage : calls against each limit, in the shape scripture/usage.js describes, and the ids of the versions there is a key for
         if path == '/api/usage':
             days = [(now - timedelta(days=back)).date().isoformat() for back in range(29, -1, -1)]
             providers = []
-            for name, versions in (('API.Bible', ['NLT', 'NASB']), ('Crossway', ['ESV'])):
+            for name in KEY_NAMES:
+                versions = [version for version, about in VERSIONS.items() if about['provider'] == name]
                 calls = db.execute('SELECT at, status FROM api_call WHERE provider = ? ORDER BY at', (name,)).fetchall()
                 times = [at for at, status in calls]
                 last = calls and {'time': calls[-1][0], 'ok': calls[-1][1] == 200, 'code': calls[-1][1]}
                 if name == 'API.Bible':
-                    oldest = db.execute("SELECT MIN(fetched_at) FROM (SELECT version, fetched_at FROM verse_text UNION ALL SELECT version, fetched_at FROM passage_text) WHERE version IN ('nlt', 'nasb')").fetchone()[0]
+                    oldest = db.execute(f'SELECT MIN(fetched_at) FROM (SELECT version, fetched_at FROM verse_text UNION ALL SELECT version, fetched_at FROM passage_text) WHERE version IN ({", ".join("?" * len(versions))})', versions).fetchone()[0]
                     meters = [
                         {'key': 'month', 'label': 'this month', 'used': sum(at.startswith(now.strftime('%Y-%m')) for at in times), 'limit': API_BIBLE_MONTHLY_CALLS, 'resets': next_month(now)},
                         {'key': 'age', 'label': 'oldest copy', 'used': (now - datetime.fromisoformat(oldest)).days if oldest else 0, 'limit': 30, 'unit': 'days'},
-                        {'key': 'bibles', 'label': 'Bibles', 'used': 2, 'limit': API_BIBLE_LICENSED_BIBLES, 'unit': 'Bibles'},
+                        {'key': 'bibles', 'label': 'Bibles', 'used': 2, 'limit': API_BIBLE_LICENSED_BIBLES, 'unit': 'Bibles'},  # the NLT and the NASB: the KJV is in the public domain and needs no licence
                     ]
+                elif name == 'YouVersion':  # publishes no number to measure against, so this one has no limit
+                    meters = [{'key': 'day', 'label': 'today', 'used': sum(at.startswith(now.strftime('%Y-%m-%d')) for at in times)}]
                 else:
                     meters = [
                         {'key': 'day', 'label': 'today', 'used': sum(at.startswith(now.strftime('%Y-%m-%d')) for at in times), 'limit': ESV_DAILY_CALLS},
                         {'key': 'hour', 'label': 'this hour', 'used': sum(at.startswith(now.strftime('%Y-%m-%dT%H')) for at in times), 'limit': ESV_HOURLY_CALLS},
                         {'key': 'stored', 'label': 'stored', 'used': db.execute("SELECT (SELECT COUNT(*) FROM verse_text WHERE version = 'esv') + (SELECT COALESCE(SUM(last - first + 1), 0) FROM passage_text WHERE version = 'esv')").fetchone()[0], 'limit': ESV_STORED_VERSES, 'unit': 'verses'},
                     ]
-                providers.append({'name': name, 'versions': versions, 'key': bool(settings[KEY_NAMES[name]]), 'lastCall': last or None, 'meters': meters, 'daily': [sum(at.startswith(day) for at in times) for day in days]})
-            return {'providers': providers}
+                providers.append({'name': name, 'versions': [VERSIONS[version]['label'] for version in versions], 'key': bool(settings.get(KEY_NAMES[name])), 'lastCall': last or None, 'meters': meters, 'daily': [sum(at.startswith(day) for at in times) for day in days]})
+            return {'providers': providers, 'versions': [version for version, about in VERSIONS.items() if settings.get(KEY_NAMES[about['provider']])]}
 
         raise ApiError(404, 'not_found', 'There is no such address.')
 
@@ -807,6 +905,7 @@ if __name__ == '__main__':
         db = sqlite3.connect(ROOT / 'server' / 'data.db')
         db.executescript(SCHEMA)
         db.execute('INSERT INTO record SELECT 0, * FROM state_history WHERE NOT EXISTS (SELECT 1 FROM record)')  # from before there were people
+        db.execute('DELETE FROM youversion_text WHERE expires <= ?', (time.time(),))
         db.commit()
         db.close()
         Server(('127.0.0.1', PORT), Handler).serve_forever()

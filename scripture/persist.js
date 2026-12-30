@@ -31,7 +31,7 @@
   const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
   const isId = (x) => typeof x === 'string' && /^[\w.-]+$/.test(x);
   const areIds = (x) => Array.isArray(x) && x.every(isId);
-  const VERSIONS = ['esv', 'nlt', 'nasb'];
+  const VERSIONS = window.BIBLES.map((b) => b.id); // every one the app knows, whether or not it can be had today
   const LURES = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'white', 'brown'].map((c) => 'lure_' + c);
   const LURE_NAME_MOST = 24;       // as in app.js
   const DATE = /^\d{4}-\d\d-\d\d$/;

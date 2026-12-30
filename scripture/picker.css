@@ -86,6 +86,7 @@
   .pk-grid.six { grid-template-columns: repeat(5, minmax(0, 1fr)); } /* six would be narrower than a fingertip */
   .pk-foot .plus { display: none; } /* the word and the week need the room */
   .pk-foot .go small { white-space: normal; line-height: var(--l-tight); }
+  .pk-foot .go { padding-inline: 6px; }
 }
 @media (max-height: 700px) {
   .pk-card { height: 112px; padding-block: 8px; }

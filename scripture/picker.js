@@ -35,6 +35,7 @@
   let sel = null;           // { first, last, hint }: hint is a suggestion not yet touched
   let shown = null;         // what the paper card holds: { state: 'empty' | 'loading' | 'text' | 'later' | 'taken' | 'error' | 'said', ... }
   let asked = null;         // the version tapped for this pick; null leaves it to VerseStore: the verse's own, or the standard one
+  let pair = [];            // the two versions that stand as buttons in this visit
   let added = 0;            // when the last verse was added
   let full = false;         // whether the week has no room left
   let turn = 0;             // goes up whenever an answer still on its way would be out of date
@@ -43,6 +44,7 @@
   let popping = null;       // our own history.back(), until it has landed: { timer, keep }
   let opened = 0;           // which opening this is, so an old one cannot draw into a new one
 
+  const label = (v) => window.VersionPick.label(v);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const sp = (name, scale, cls) => '<img class="px' + (cls ? ' ' + cls : '') + '" data-sprite="' + name + '" data-scale="' + scale + '" alt="">';
   const shut = '<button class="icon" data-pk="shut" aria-label="Close">' + sp('btn_close', 2) + '</button>';
@@ -188,6 +190,7 @@
     if (error.code === 'offline') return 'Can\'t reach the server.';
     if (error.code === 'no_such_verse') return 'That verse does not exist.';
     if (error.code === 'not_in_version') return 'No version here has this verse.';
+    if (error.code === 'too_long') return error.message;
     return 'The Bible service had a problem.';
   }
   const canWait = (error) => ['limit', 'offline', 'upstream', 'server', 'no_key'].includes(error.code); // the verse is fine; only its text has to come later
@@ -213,11 +216,11 @@
     }
     if (s.state === 'text') {
       const t = s.text;
-      const lack = t.version === reading ? '' : (t.missing ? 'Not in ' : 'No ') + reading.toUpperCase() + (t.missing ? '' : ' yet') + '. This is ' + t.version.toUpperCase() + '.';
-      const source = t.real ? t.version.toUpperCase() : 'sample';
+      const lack = Store.lack(t, reading);
+      const source = t.real ? label(t.version) : t.standIn + ' sample';
       words = ref + ', ' + source + ' text ready. ' + lack;
       const verses = t.parts.map((p) => '<span class="v">' + (t.parts.length > 1 ? '<sup>' + p.n + '</sup>' : '') + esc(p.text) + '</span>').join(' ');
-      card = '<span class="tag">' + source + '</span>'
+      card = '<span class="tag">' + source + '</span>' + (t.real ? window.VersionPick.linkHTML(t.version) : '')
         + (lack ? '<p class="pk-lack">' + lack + '</p>' : '') + '<p class="pk-text">' + verses + '</p>';
     }
     say(s.state === 'later' ? ref + '. ' + words : words);
@@ -231,11 +234,12 @@
     go.classList.toggle('quiet', done);
     go.innerHTML = done ? 'Done' : '<i class="plus"></i><span>Add<small>to ' + esc(weekName()) + '</small></span>';
     go.disabled = no && !done;
-    if (done) go.removeAttribute('aria-label'); else go.setAttribute('aria-label', 'Add ' + (ref ? ref + ', ' + reading.toUpperCase() + ', ' : '') + 'to ' + weekName());
-    foot.querySelectorAll('[data-pk="version"]').forEach((b) => {
-      b.setAttribute('aria-pressed', String(b.dataset.v === reading));
-      b.disabled = full || s.state === 'taken'; // its version is changed on the verse itself
-    });
+    if (done) go.removeAttribute('aria-label'); else go.setAttribute('aria-label', 'Add ' + (ref ? ref + ', ' + label(reading) + ', ' : '') + 'to ' + weekName());
+    const box = foot.querySelector('.pk-versions');
+    const held = box.contains(document.activeElement) && document.activeElement.dataset.v;
+    box.innerHTML = window.VersionPick.html({ key: 'pick', name: 'Version for this verse', pair: pair, current: reading, attr: (v) => 'data-pk="version" data-v="' + v + '"',
+      disabled: full || s.state === 'taken' }); // its version is changed on the verse itself
+    if (held) box.querySelector('[data-v="' + held + '"]').focus({ preventScroll: true });
     window.PX.hydrate(foot);
   }
 
@@ -306,8 +310,8 @@
     let next = after && whole ? after + 1 : 0;
     while (next && next <= count && singles(next)) next += 1;
     sel = next && next <= count && !full ? { first: next, last: next, hint: true } : null;
-    foot.innerHTML = '<article class="pk-card frame"></article><div class="pk-do"><div class="seg trans" role="group" aria-label="Version for this verse">'
-      + ['esv', 'nlt', 'nasb'].map((v) => '<button data-pk="version" data-v="' + v + '">' + v.toUpperCase() + '</button>').join('') + '</div><button class="go frame lip" data-pk="go"></button></div>';
+    foot.innerHTML = '<article class="pk-card frame"></article><div class="pk-do"><div class="pk-versions"></div>'
+      + '<button class="go frame lip" data-pk="go"></button></div>';
     draw();
     choose(sel);
     focusStep();
@@ -350,8 +354,7 @@
     else if (act === 'clear') { asked = null; choose(null); }
     else if (act === 'more') drawMore();
     else if (act === 'version') {
-      asked = b.dataset.v;
-      if (sel) { turn += 1; clearTimeout(rest); fetchPreview(); } else drawFoot();
+      if (b.dataset.v === 'more') window.VersionPick.open({ key: 'pick', current: version(), onPick: readIn }); else readIn(b.dataset.v);
     }
     else if (act === 'retry') { turn += 1; fetchPreview(); el.querySelector('.pk-sheet').focus({ preventScroll: true }); }
     else if (act === 'again') toVerses(null);
@@ -359,6 +362,11 @@
       Store.lastUsed({ book: book.id, chapter: chapter, last: sel.last });
       pick(version());
     }
+  }
+
+  function readIn(v) {
+    asked = v;
+    if (sel) { turn += 1; clearTimeout(rest); fetchPreview(); } else drawFoot();
   }
 
   function pick(reading) {
@@ -415,6 +423,7 @@
     whole = false;
     sel = null;
     asked = null;
+    pair = window.VersionPick.common();
     shown = null;
     full = false;
     el.hidden = false;
@@ -465,7 +474,7 @@
     if (!opts) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
     if (e.key !== 'Tab') return;
-    const all = [...el.querySelectorAll('button:not(:disabled)')].filter((b) => b.offsetParent);
+    const all = [...el.querySelectorAll('button:not(:disabled), a[href]')].filter((b) => b.offsetParent);
     const first = all[0];
     const last = all[all.length - 1];
     const at = document.activeElement;

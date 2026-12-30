@@ -30,7 +30,6 @@
   const CLOSE = 0.7;              // as the meters on the usage screen: getting close from here,
   const AT = 0.9;                 // and at the limit from here
   const KINDS = [['help', 'Help', 'What do you need help with?'], ['bug', 'Bug', 'What went wrong?'], ['idea', 'Idea', 'What would you like?']];
-  const VERSIONS = ['esv', 'nlt', 'nasb'];
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const SHADES = [['light', 'Light'], ['dark', 'Dark'], ['', 'System']]; // the last keeps nothing, and is what there is before anything is chosen
   const SKIES = [['', 'Clock'], ['dawn', 'Dawn', -44], ['day', 'Midday', -4], ['golden', 'Golden', -40], ['dusk', 'Dusk', -46], ['night', 'Night', -4]]; // and how far down each painting its sun, moon or glow is
@@ -328,7 +327,8 @@
   const choice = (title, act, all, on) => '<h2>' + title + '</h2><div class="daybs" role="group" aria-label="' + title + '">'
     + all.map((v, i) => '<button class="dayb" data-act="' + act + '" data-i="' + v[0] + '" aria-pressed="' + (v[0] === on) + '"' + (v[2] ? ' aria-label="' + v[2] + '"' : '') + '>' + v[1] + '</button>').join('') + '</div>';
   function versesHTML() {
-    return choice('Standard version', 'std', VERSIONS.map((v) => [v, v.toUpperCase()]), ctx.state.translation) + choice('Review day', 'rday', DAYS.map((d, i) => [i, d[0], 'Review on ' + d]), ctx.state.reviewDay)
+    if (!page.pair) page.pair = window.VersionPick.common(); // for as long as the screen is up
+    return '<h2>Standard version</h2>' + window.VersionPick.html({ key: 'std', name: 'Standard version', pair: page.pair, current: ctx.state.translation, attr: (v) => 'data-act="std" data-i="' + v + '"', group: 'daybs', button: 'dayb' }) + choice('Review day', 'rday', DAYS.map((d, i) => [i, d[0], 'Review on ' + d]), ctx.state.reviewDay)
       + choice('Each verse on a new line', 'lines', [[0, 'Off'], [1, 'On']], ctx.state.lines ? 1 : 0);
   }
 

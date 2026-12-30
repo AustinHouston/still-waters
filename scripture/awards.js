@@ -234,7 +234,7 @@
   add('verses', 2, 'by-heart', 'neck_bowtie', 'Look, no notes', 'Land a verse at the Memory step without a hint.', byHeart(1));
   add('verses', 2, 'plan-ahead', 'chess', 'A few moves ahead', 'Have 3 verses waiting in next week.', weekAhead);
   add('verses', 2, 'small-fry', 'hat_beanie', 'Small fry', 'Learn a whole verse of five words or fewer.', smallFry);
-  add('verses', 2, 'versions', 'neck_scarf_stripe', 'Three ways to say it', 'Catch a verse in each version: ESV, NLT and NASB.', versionsUsed);
+  add('verses', 2, 'versions', 'neck_scarf_stripe', 'Three ways to say it', 'Catch a verse in three different versions.', versionsUsed);
   add('verses', 3, 'learned-25', 'coat_flannel_green', 'A good stringer', 'Learn 25 verses.', verses('learned', 25));
   add('verses', 3, 'by-heart-20', 'fly_vise', 'Tied from memory', 'Land 20 verses at the Memory step without a hint.', byHeart(20));
   add('verses', 4, 'learned-50', 'place_pier', 'Deep water', 'Learn 50 verses.', verses('learned', 50));

@@ -189,11 +189,11 @@
 
   // ---------- the screen ----------
   function limitsHTML() {
-    const all = window.USAGE.providers.map((p) => ({ who: p.versions.join(' and '), key: p.key, meter: p.meters.find((m) => METERS.includes(m.key)) })).filter((p) => p.meter);
+    const all = window.USAGE.providers.map((p) => ({ who: p.versions.length < 2 ? p.versions.join() : p.versions.slice(0, -1).join(', ') + ' and ' + p.versions[p.versions.length - 1], key: p.key, meter: p.meters.find((m) => METERS.includes(m.key)) })).filter((p) => p.meter);
     if (!all.length) return '';
     return '<h2>Bible lookups' + (window.USAGE_LIVE || mode === 'sample' ? '' : '<span class="tag">sample</span>') + '</h2>'
       + all.map((p) => '<div class="fr-meter"><h3>' + esc(p.who) + (p.key === false ? '<small>no key yet</small>' : '') + '</h3>' + ctx.gauge(p.meter) + '</div>').join('')
-      + '<p class="st-quiet">Bible text comes from ' + (all.length === 2 ? 'two services' : 'a service') + ', and everyone here shares ' + (all.length === 2 ? 'their limits' : 'its limit') + '. A verse is fetched once and kept for weeks, so practice costs nothing. Adding a new verse or version uses a lookup.</p>'
+      + '<p class="st-quiet">Bible text comes from ' + (['', 'a service', 'two services', 'three services'][all.length] || all.length + ' services') + ', and everyone here shares ' + (all.length > 1 ? 'their limits' : 'its limit') + '. A verse is fetched once and then kept, so practice costs nothing. Adding a new verse or version uses a lookup.</p>'
       + (window.Account.isFriend() ? '' : '<a class="st-line" href="#usage"><span>All API calls</span>' + ctx.sprite('btn_next', 1) + '</a>'); // the owner's to watch
   }
   function waitingHTML() {
