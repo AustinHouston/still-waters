@@ -237,6 +237,12 @@ def tidy(text):
     return ' '.join(text.replace('¶', ' ').split())
 
 
+def esv_verses(passage, psalm_119):
+    """Crossway's text as (number, words) for each verse. A psalm's title stands before the first number and is not verse words; nor are the Hebrew letters that head each eight verses of Psalm 119, which come on a line of their own after the verse before."""
+    pieces = re.split(r'\[([0-9]+)\]', passage)  # [what stands before the first number, number, words, number, words, ...]
+    return [(int(number), re.sub(r'\n\s*\n[^\n]{1,20}\s*$', '', words) if psalm_119 and int(number) % 8 == 0 and at < len(pieces) // 2 - 1 else words) for at, (number, words) in enumerate(zip(pieces[1::2], pieces[2::2]))]
+
+
 def leaves(items):
     """Walk API.Bible's JSON content and yield (verse id, text) for each run of words, and (None, ' ') where a line ends."""
     for item in items:
@@ -791,8 +797,7 @@ class Handler(SimpleHTTPRequestHandler):
                         keep = max(0, int(most_age[1]) - int(age[0] if age else 0)) if most_age and not re.search('private|no-store|no-cache', rules) else 0
                     else:
                         status, body, _ = call(db, provider, f'{ESV_URL}?q={urllib.parse.quote(ref)}&include-verse-numbers=true&include-first-verse-numbers=true&{ESV_OPTIONS}')
-                        pieces = re.split(r'\[([0-9]+)\]', ''.join(body.get('passages', [])))  # [words before the first number, number, words, number, words, ...]
-                        found = [(None, pieces[0])] * bool(pieces[0].strip()) + [(int(number), words) for number, words in zip(pieces[1::2], pieces[2::2])]
+                        found = esv_verses(''.join(body.get('passages', [])), (book, chapter) == ('PSA', 119))
                         notice, token = 'ESV', ''
                     if not found:
                         raise ApiError(404, 'not_in_version', f'The {label} does not have {ref}.')
@@ -800,7 +805,7 @@ class Handler(SimpleHTTPRequestHandler):
                     parts = [{'n': number, 'text': tidy(words)} for number, words in found]
                     text = ' '.join(part['text'] for part in parts)
                     order = [part['n'] for part in parts]
-                    if None in order or order != sorted(set(order)) or order[0] < first or order[-1] > last:  # not a clean run of verses: keep it whole rather than guess
+                    if order != sorted(set(order)) or order[0] < first or order[-1] > last:  # not a clean run of verses: keep it whole rather than guess
                         parts = [{'n': first, 'text': text}]
                     row = (text, json.dumps(parts), ' '.join(notice.split()), token, now.isoformat(timespec='seconds'), keep)
                     if provider != 'YouVersion':
@@ -832,8 +837,9 @@ class Handler(SimpleHTTPRequestHandler):
                         status, body, _ = call(db, provider, f'{BIBLES_URL}/{VERSIONS[version]["bible_id"]}/passages/{book}.{chapter}.{first}-{book}.{chapter}.{last or first}?{options}')
                         fetched = status == 200 and (body['data']['content'], body['data']['copyright'], body['meta']['fumsToken'])
                     else:
-                        status, body, _ = call(db, provider, f'{ESV_URL}?q={urllib.parse.quote(ref)}&include-verse-numbers=false&include-first-verse-numbers=false&{ESV_OPTIONS}')
-                        fetched = bool(body.get('passages')) and (body['passages'][0], 'ESV', '')
+                        status, body, _ = call(db, provider, f'{ESV_URL}?q={urllib.parse.quote(ref)}&include-verse-numbers=true&include-first-verse-numbers=true&{ESV_OPTIONS}')
+                        words = ' '.join(words for _, words in esv_verses(''.join(body.get('passages', [])), (BOOKS[match[1]], match[2]) == ('PSA', '119')))
+                        fetched = bool(words.strip()) and (words, 'ESV', '')
                     if not fetched:
                         raise ApiError(404, 'not_in_version', f'The {label} does not have {ref}.')
                     row = (tidy(fetched[0]), ' '.join(fetched[1].split()), fetched[2], now.isoformat(timespec='seconds'))
@@ -906,6 +912,9 @@ if __name__ == '__main__':
         db.executescript(SCHEMA)
         db.execute('INSERT INTO record SELECT 0, * FROM state_history WHERE NOT EXISTS (SELECT 1 FROM record)')  # from before there were people
         db.execute('DELETE FROM youversion_text WHERE expires <= ?', (time.time(),))
+        # Until 2026-12-29 an ESV psalm was stored with its title, or in Psalm 119 its Hebrew letter, in front of the words. Those copies go, and are fetched again when next read.
+        db.execute("DELETE FROM verse_text WHERE version = 'esv' AND ref LIKE 'Psalm %' AND fetched_at < '2026-12-30'")
+        db.execute("DELETE FROM passage_text WHERE version = 'esv' AND book = 'PSA' AND fetched_at < '2026-12-30'")
         db.commit()
         db.close()
         Server(('127.0.0.1', PORT), Handler).serve_forever()

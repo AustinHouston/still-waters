@@ -38,6 +38,11 @@
   // met: whether a server has ever answered here. Silence from one we have met is a failure; without one it is just how things are.
   const data = Object.assign({}, blank, usable ? found : null);
   data.met = data.met || Object.keys(data.text).length + Object.keys(data.chapters).length > 0; // saved before met was
+  // Until 2026-12-29 the ESV's psalms came with their title, or in Psalm 119 its Hebrew letter, in front of the words. Those copies are asked for again, once.
+  if (!data.psalmsFixed) {
+    Object.keys(data.text).filter((id) => /^ps/.test(id) && data.text[id].esv).forEach((id) => { data.text[id].esv.until = 0; data.text[id].esv.at = 0; });
+    data.psalmsFixed = true;
+  }
   let kept = true;           // whether the last write went through
   function save() {
     const before = kept;
